@@ -23,7 +23,9 @@ const DEFAULT_MAX_INBOUND_BYTES: usize = 1024 * 1024;
 /// frame, to be tuned in M3.
 const DEFAULT_MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
-/// Resource bounds of an [`Engine`].
+/// Resource bounds of the core: of an [`Engine`] and of the
+/// [`wire`](crate::wire) types. [`Engine`] does not use
+/// [`max_message_bytes`](Self::max_message_bytes) yet.
 ///
 /// Plain data: owns nothing, `Copy`, `Send` and `Sync`.
 ///

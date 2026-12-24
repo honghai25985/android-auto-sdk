@@ -15,6 +15,8 @@ use aa_core::wire::{
 use aa_core::{CoreError, Limits};
 
 /// A whole plaintext version request: channel 0, message ID 1, version 6.1.
+/// Source: LIVI at `85a9bd2` (`native/crates/livi-aa/src/consts.rs` and
+/// `livi-aa-proto/proto/control.proto`); unverified by this project.
 const VERSION_REQUEST: [u8; 10] = [0, 0x03, 0, 6, 0, 1, 0, 6, 0, 1];
 
 /// Returns a decoder holding `bytes`, with a limit of 1 MiB.
