@@ -29,7 +29,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate exists, and it has no items yet. All other parts below are design requirements.
+Only the `aa-core` crate, which has no items yet, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -146,8 +146,18 @@ A script must generate `docs/traceability.md` from the sources. The file is comm
 | Requirement | `F-`, `I-`, `Q-`, `D-`, `R-` and `T-` IDs in [Requirements](requirements.md). IDs are never reused. |
 | Design | `DS-nn` headings in this document, each with the requirements it covers |
 | Code | A doc comment line, such as `Satisfies: F-03, DS-02`, on the type or function that implements them |
-| Automated test case | `Test case: TC-007` and `Verifies: F-03` in the test doc comment. Each ID is unique and never reused. |
+| Automated test case | `Test case: TC-007` and `Verifies: F-03` in the doc comment of a `#[test]` function without `ignore` or `cfg`. Each ID is unique and never reused. |
 | Manual test case and evidence | [Verification](verification.md) |
+
+Rules for the sources:
+
+- A tag starts a doc line. A list has no empty entry. A test function has no `Satisfies:` line.
+- Text in any comment that looks like a tag but is not read as one is an error. Fenced examples in doc comments are ignored.
+- All `.rs` files under `crates/` and `fuzz/` are read, except build output.
+- HTML comments and fenced code blocks in the documents are ignored.
+- Evidence and manual test results are `pass`, `fail` or `not run`. Evidence counts only if every row of the requirement has `pass`.
+- A requirement with a `fail` or `not run` manual test case, or with `fail` evidence, is not `verified` and keeps its milestone unfinished.
+- An ID list is on one line. A table row starts with `|`.
 
 The matrix has these columns:
 
@@ -155,7 +165,7 @@ The matrix has these columns:
 |---|---|---|---|---|
 | ID link and title | `DS-nn` links | Links to Rust items | `TC-nnn` links or evidence | planned, implemented, verified |
 
-A code or test entry links to the source file and line of the Rust item. The link text is the item path, such as `aa_core::Engine::receive`. `verified` means that a test or recorded evidence exists and passes. A requirement ID links to its row in the requirements. A test case ID links to its definition: a generated list in the matrix for automated tests, or the verification document for manual ones.
+A code or test entry links to the source file and line of the Rust item. The link text is the item path, such as `aa_core::Engine::receive`. `verified` means that a test or recorded evidence exists and passes, no manual test case is open or failed, and no evidence has failed. A requirement ID links to its row in the requirements. A test case ID links to its definition: a generated list in the matrix for automated tests, or the verification document for manual ones.
 
 ## DS-07 Credentials
 

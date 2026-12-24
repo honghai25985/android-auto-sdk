@@ -45,6 +45,7 @@ Exit status 0 means that all gates pass. The script stops at the first failure. 
 3. Lints (static checks), including missing documentation.
 4. The documentation build, without warnings.
 5. All tests of the workspace.
+6. `docs/traceability.md` matches its sources. The sources follow the rules in [DS-06](architecture.md#ds-06-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
 
 ## Verification methods
 
@@ -64,10 +65,10 @@ This table states how each requirement must be checked. It is a plan, not a resu
 
 ## Evidence
 
-Record here the evidence for requirements checked by review, CI job, developer build or measurement. No evidence is recorded yet.
+Record here the evidence for requirements checked by review, CI job, developer build or measurement. `Result` is `pass`, `fail` or `not run`. No evidence is recorded yet.
 
-| ID | Evidence |
-|---|---|
+| ID | Evidence | Result |
+|---|---|---|
 
 ## Manual test cases
 
@@ -77,7 +78,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 
 ## Milestone status
 
-A milestone is listed here after its requirements have design, code, and a test or evidence.
+A milestone is listed here after each of its requirements meets these conditions: design, and either code with a test or recorded evidence; no manual test case is open or failed, and no evidence has failed.
 
 Finished milestones: none
 

@@ -45,3 +45,4 @@ GPL-3.0-or-later. See [LICENSE](LICENSE).
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Verification](docs/verification.md)
+- [Traceability](docs/traceability.md): generated matrix of requirements, design, code and tests

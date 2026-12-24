@@ -1,0 +1,8 @@
+# Purpose:     Project-wide cargo settings.
+# Consumer:    cargo, for every command run inside the repository.
+# Constraints: the alias works only inside this repository.
+# Schema:      https://doc.rust-lang.org/cargo/reference/config.html
+
+[alias]
+# Repository automation; see crates/xtask.
+xtask = "run -q -p xtask --"
