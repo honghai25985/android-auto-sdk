@@ -90,9 +90,9 @@ This table states how each requirement must be checked. It is a plan, not a resu
 | Measurement | T-01 to T-07 |
 | To be defined | F-17 |
 
-The Q-01 status covers the buffered input length and the frame header. It does not cover identifier, type or state checks.
+The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It does not cover message ID values, message types or session states.
 
-The F-03 status covers the frame layout against hand-written bytes. It does not cover reassembly, multiplexing or a real phone. The Q-02 status covers only input buffers.
+The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It does not cover the channel list of a session or a real phone. The Q-02 status covers only the input and reassembly buffers.
 
 The F-02 status covers TCP over loopback, and the byte stream logic for received USB bulk data against a mock. It does not cover writing over USB, real USB transfers or a real phone.
 

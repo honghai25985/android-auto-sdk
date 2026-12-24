@@ -2,7 +2,7 @@
 //!
 //! Responsibilities: protocol logic that is independent of OS, `SoC`,
 //! transport and GUI. So far: an [`Engine`] that buffers inbound bytes within
-//! [`Limits`] and does not parse them yet, and the frame codec in [`wire`].
+//! [`Limits`] and does not parse them yet, and framing and reassembly in [`wire`].
 //!
 //! Does not own: I/O, transports, decoding, rendering or hardware policy.
 //!

@@ -30,7 +30,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far buffers inbound bytes within a limit and decodes and encodes protocol frames ([DS-08](#ds-08-framing-and-reassembly)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
+Only the `aa-core` crate, which so far buffers inbound bytes within a limit and decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -197,9 +197,12 @@ The link carries frames. A channel is a numbered stream of messages that shares 
 | Payload | as stated | Message bytes |
 
 - Other flag bits must be rejected.
-- A sent payload must be at most 16 KiB.
+- A sent message must be split into pieces of at most 16 KiB before encryption. An encrypted payload is longer than its piece, up to what the length field can state.
 - Buffered input must be bounded. A frame that can never fit must be rejected from its header.
-- The total length must be treated as a hint only.
+- The total length must be treated as a hint only. One over the message limit must be rejected.
+- A message starts with a 2-byte message ID. A message longer than 16 KiB is sent as several frames. A continuation without a first frame, and a first frame while the channel has an unfinished message, must be rejected.
+- Frames of different channels may interleave. Frames of one message must keep the same control and encrypted flags.
+- One message, and all unfinished messages together, must be bounded. Passing the limit is an error.
 
 The layout comes from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 6 lists what is open.
 
