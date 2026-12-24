@@ -30,8 +30,8 @@ pub trait Tls: Send {
     ///
     /// # Errors
     ///
-    /// [`TlsError`] if the bytes are not valid TLS. The connection is then
-    /// unusable.
+    /// [`TlsError`] if the bytes are not valid TLS or the phone closed the
+    /// connection. The connection is then unusable.
     fn read_tls(&mut self, input: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError>;
 
     /// Appends the TLS bytes that wait to be sent to `out`, and forgets them.

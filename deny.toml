@@ -12,7 +12,11 @@
 # with these alone.
 allow = [
   "Apache-2.0",
+  # Used by subtle, through rustls.
+  "BSD-3-Clause",
   "GPL-3.0-or-later",
+  # Used by ring, rustls-webpki and untrusted, through rustls.
+  "ISC",
   "MIT",
   # Used by libfuzzer-sys (fuzz/ only).
   "NCSA",

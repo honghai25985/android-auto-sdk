@@ -72,7 +72,7 @@ Exit status 0 means that all checks pass. The script stops at the first failure.
 2. All tests under AddressSanitizer, which includes leak detection (Q-03).
 3. Each fuzz target (`engine_receive` and `wire_decode`) for 60 seconds.
 4. A list of every dependency with its license (Q-05).
-5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline.
+5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline. `aa-tls` is excluded until a release tag holds it.
 
 ## Verification methods
 
@@ -94,7 +94,9 @@ The Q-01 status covers the buffered input length, the frame header, the order an
 
 The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It does not cover the channel list of a session or a real phone. The Q-02 status covers the input and reassembly buffers and the engine queues.
 
-The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. It does not cover real TLS or a real phone.
+The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake and decryption against an in-memory `rustls` server. It does not cover a real phone.
+
+The Q-04 status covers only that credential errors of `aa-tls` hold no key text. It does not cover logs of audio, video or personal data.
 
 The F-02 status covers TCP over loopback, and the byte stream logic for received USB bulk data against a mock. It does not cover writing over USB, real USB transfers or a real phone.
 
@@ -115,7 +117,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | Q-05 | `scripts/release-check.sh`: `cargo deny check licenses sources` passed and `cargo deny list` listed the license of every dependency, for the workspace and `fuzz/`. | pass |
 | D-01 | Review of the headers of all Rust, shell and TOML files: each states identity, purpose, responsibilities, what it does not own, dependencies (or none) and, where relevant, constraints. Not covered: Markdown documents, `LICENSE` and generated files. | pass |
 | D-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/`, with both targets, passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
-| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start values in `engine.rs` and DS-09 and the version request test vector in `crates/aa-core/tests/wire.rs`. No other crate has protocol facts. | pass |
+| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start values in `engine.rs` and DS-09 and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-tls`: the TLS role, version and the unverified phone cite LIVI and aasdk and are marked unverified. No other crate has protocol facts. | pass |
 | D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | R-01 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
 

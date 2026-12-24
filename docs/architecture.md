@@ -31,7 +31,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to authentication complete ([DS-09](#ds-09-session-start)) through a Transport Layer Security (TLS) interface that no crate implements yet, the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to authentication complete ([DS-09](#ds-09-session-start)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -69,6 +69,7 @@ Each crate has its own `src/` and `tests/`. The Yocto layer is `meta-aa-receiver
 | `aa-core` | Protocol core |
 | `aa-platform` | Interfaces (Rust traits) |
 | `aa-runtime` | Default runner |
+| `aa-tls` | TLS client, with `rustls` and `ring` |
 | `aa-adapter-*` | OS and board adapters |
 | `aa-example` | Example application |
 
@@ -173,7 +174,7 @@ A code or test entry links to the source file and line of the Rust item. The lin
 
 Covers: F-05
 
-The integrator must supply the head unit certificate and private key at run time, through the Rust API, as in-memory PEM (text encoding) data. The example application must read them from file paths given on the command line or in its configuration.
+The integrator must supply the head unit certificate and private key at run time, through the Rust API, as in-memory PEM (text encoding) data. `aa-tls` takes them. It does not verify the certificate of the phone, because no trust anchor for phones exists, so the head unit does not authenticate the phone. The example application must read them from file paths given on the command line or in its configuration.
 
 - Without credentials, session start must fail with a clear error. There is no fallback.
 - Authentication must stay enabled.
