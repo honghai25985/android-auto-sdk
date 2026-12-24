@@ -12,5 +12,3 @@ A portable head-unit SDK for Android Auto, written in Rust. Not an IVI applicati
 - Invent protocol details, bypass authentication or embed credentials.
 - Commit or ship certificates or private keys; the integrator supplies them at run time.
 - Copy code comments or documents from other open-source projects (license-required text excepted).
-
-Detailed rules are in `.claude/rules/`, which is local and not in the repository.
