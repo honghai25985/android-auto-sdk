@@ -1,0 +1,183 @@
+# Architecture
+
+This document describes the design of the Android Auto receiver SDK and the reasons for it. It is for developers and integrators. Each `DS-nn` section names the requirements it covers. Statements with **must** describe required design, not implemented behavior.
+
+## Table of Contents
+
+- [Prerequisites](#prerequisites)
+- [Assumptions](#assumptions)
+- [Overview](#overview)
+- [DS-01 Crates and dependency rule](#ds-01-crates-and-dependency-rule)
+- [DS-02 No-I/O core](#ds-02-no-io-core)
+- [DS-03 Transport](#ds-03-transport)
+- [DS-04 AOA setup](#ds-04-aoa-setup)
+- [DS-05 Quality gates and documentation](#ds-05-quality-gates-and-documentation)
+- [DS-06 Traceability](#ds-06-traceability)
+- [DS-07 Credentials](#ds-07-credentials)
+- [Need to Confirm](#need-to-confirm)
+- [Related documents](#related-documents)
+
+## Prerequisites
+
+Read the [requirements](requirements.md) for the meaning of the IDs.
+
+## Assumptions
+
+No official receiver specification or Google-issued credentials are available.
+
+## Overview
+
+The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
+
+Only the `aa-core` crate exists, and it has no items yet. All other parts below are design requirements.
+
+| Milestone | Content | Exit criteria |
+|---|---|---|
+| M0 Credential check | No SDK code: the developer runs an existing open head unit with the phone | The phone projects, or the project scope is reconsidered |
+| M1 Foundation | Repository layout, Cargo workspace, quality gates with ARM64 cross-build, rustdoc gate, core scaffold, USB and TCP transports, Android Open Accessory (AOA) setup, mocks, sanitizers, fuzz harness, traceability script | A phone enters accessory mode; I-01 to I-04, I-06, D-01, D-02, R-01 to R-04 pass |
+| M2 Session | Framing, version, Transport Layer Security (TLS), service discovery, lifecycle, fake peer, runner | Authenticated session with a real phone; recovers after unplug |
+| M3 First demo | Video, touch, GStreamer adapter, example application | Projection usable by touch on x86_64 |
+| M4 Audio | Playback, microphone, focus | Navigation prompt lowers media volume; voice command works |
+| M5 Raspberry Pi 4B | Hardware video decode, audio adapters, Yocto layer | M3 and M4 scenarios pass; I-07; T-07 |
+| M6 Extended | Wireless, keys, sensors, Bluetooth | F-13 to F-16 |
+| M7 Hardening | Performance, soak, security review | T-01 to T-06 measured and reported |
+
+Credentials are the main risk, so M0 tests them first. If a phone later rejects them, only the transport and AOA parts stay usable with a real phone.
+
+The following are out of scope:
+
+- A complete IVI application.
+- Shipping, downloading or extracting certificates or keys.
+- Decoding, rendering or vehicle policy in the core.
+- Custom cryptography.
+- QNX and Android or Android Automotive OS ports in version 1. The core must stay portable.
+- A C or C++ API.
+- Automotive SPICE (ASPICE), ISO 26262, ISO/SAE 21434 and certification work.
+
+## DS-01 Crates and dependency rule
+
+Covers: I-01, I-03, I-04, I-06, I-07, Q-05, F-14, F-15, F-16, T-07
+
+The SDK must be a Cargo workspace written in Rust, with a versioned Rust API and no C or C++ API. The minimum Rust version is 1.94, as shipped by Yocto 6.0. Yocto 5.0 ships Rust 1.75, so it needs the [meta-lts-mixins](https://git.yoctoproject.org/meta-lts-mixins/tree/?h=scarthgap/rust) `scarthgap/rust` layer. The README of that layer says that not every Rust update in it is tested.
+
+Each crate has its own `src/` and `tests/`. The Yocto layer is `meta-aa-receiver/`.
+
+| Crate | Responsibility |
+|---|---|
+| `aa-core` | Protocol core |
+| `aa-platform` | Interfaces (Rust traits) |
+| `aa-runtime` | Default runner |
+| `aa-adapter-*` | OS and board adapters |
+| `aa-example` | Example application |
+
+Arrows in the diagram point from a component to what it depends on.
+
+```mermaid
+flowchart TD
+    App[Example application] --> Runner[Default runner]
+    App --> Adapters[Platform adapters]
+    Runner --> Core[Protocol core]
+    Runner --> Ifaces[Platform interfaces]
+    Adapters --> Ifaces
+    Ifaces --> Core
+```
+
+The dependency rule: the core depends on no OS, transport, multimedia or GUI crate. OS and board code must live only in adapter crates and example applications. PC and Raspberry Pi builds differ only there and in configuration.
+
+- Adapters implement the interfaces: transport (the `nusb` USB library, TCP), video and audio (GStreamer, ALSA), input, microphone, storage and logging.
+- An interface is added in the milestone that first needs it. Vehicle sensor, Bluetooth and wireless interfaces arrive in M6 unless a session needs them earlier.
+- The core and the interfaces must follow semantic versioning. Everything is built from source.
+- The targets are Ubuntu x86_64 and ARM64 Linux on the Raspberry Pi 4B, with 64-bit Raspberry Pi OS with desktop (Wayland) and an HDMI display with USB touch.
+
+## DS-02 No-I/O core
+
+Covers: F-03, F-04, F-05, F-06, F-07, F-08, F-09, F-10, F-11, F-12, I-02, Q-01, Q-02
+
+The core must be a single-threaded state machine that performs no input or output (I/O) and never calls the operating system. Bytes and time go in. Events and bytes to send come out. It parses bytes, keeps session state and emits events. The core forbids `unsafe` code.
+
+The default runner owns the event loop. It moves bytes between the transport and the core, supplies time, and passes events to the receiving adapters. Time enters the core as an argument, so timeouts are testable. All external data is untrusted, and buffers and queues must be bounded.
+
+TLS must run through a byte-in, byte-out engine (`rustls`), so the core needs no socket.
+
+| Approach | Trade-off |
+|---|---|
+| No-I/O core (chosen) | Deterministic, easy to fuzz and port. Needs a default runner as glue. |
+| Core owns an event loop | Easier to integrate. Harder to test; threads leak into the core. |
+| One thread per channel | Parallel processing. Most complex; ordering bugs are likely. |
+
+The protocol sources are the public AOA documentation, then these GPL-3.0 projects: [aasdk](https://github.com/f1xpl/aasdk), [openauto](https://github.com/f1xpl/openauto) and [LIVI](https://github.com/f-io/LIVI). Each protocol fact must record its source. The existing C++ and Rust code runs its own asynchronous I/O, so it serves as a protocol reference, not as a base to fork. Parts of the LIVI `livi-aa` crate and its message definitions may be adapted. Reused code must keep its copyright notices, and LIVI code also requires the attribution in its `NOTICE` file.
+
+## DS-03 Transport
+
+Covers: F-02, F-07, F-13, I-05
+
+USB bulk and TCP must use one transport interface that handles partial transfers. Over TCP, the SDK is the client. It must connect to the fake phone peer, or to the developer head unit server on the phone. The fake phone peer and session replay must allow tests without a phone. A wireless interface arrives in M6 unless a session needs it earlier.
+
+## DS-04 AOA setup
+
+Covers: F-01
+
+The USB adapter must discover USB devices, switch the phone to accessory mode with the AOA protocol, and then hand a connected transport to the runner.
+
+```mermaid
+sequenceDiagram
+    participant A as USB adapter
+    participant P as Phone
+    participant R as Runner
+    A->>P: AOA setup requests
+    P-->>A: Reconnects in accessory mode
+    A->>R: Connected transport
+```
+
+## DS-05 Quality gates and documentation
+
+Covers: D-01, D-02, D-03, D-04, D-05, I-01, I-02, I-03, I-06, Q-01, Q-03, Q-05
+
+Strong rustdoc documentation is a primary goal, not a finishing step. Every automated gate must be a local script. A hosted build service must run the same scripts if the repository gets a remote. The gate script is `scripts/ci.sh`; [Verification](verification.md#automated-gates) lists what it checks. Fuzzing (testing with generated input) uses `cargo-fuzz`.
+
+## DS-06 Traceability
+
+Covers: R-01, R-02, R-03, R-04
+
+A script must generate `docs/traceability.md` from the sources. The file is committed and is not edited by hand.
+
+| Item | Source |
+|---|---|
+| Requirement | `F-`, `I-`, `Q-`, `D-`, `R-` and `T-` IDs in [Requirements](requirements.md). IDs are never reused. |
+| Design | `DS-nn` headings in this document, each with the requirements it covers |
+| Code | A doc comment line, such as `Satisfies: F-03, DS-02`, on the type or function that implements them |
+| Automated test case | `Test case: TC-007` and `Verifies: F-03` in the test doc comment. Each ID is unique and never reused. |
+| Manual test case and evidence | [Verification](verification.md) |
+
+The matrix has these columns:
+
+| Requirement | Design | Code | Test case or evidence | Status |
+|---|---|---|---|---|
+| ID link and title | `DS-nn` links | Links to Rust items | `TC-nnn` links or evidence | planned, implemented, verified |
+
+A code or test entry links to the source file and line of the Rust item. The link text is the item path, such as `aa_core::Engine::receive`. `verified` means that a test or recorded evidence exists and passes. A requirement ID links to its row in the requirements. A test case ID links to its definition: a generated list in the matrix for automated tests, or the verification document for manual ones.
+
+## DS-07 Credentials
+
+Covers: F-05
+
+The integrator must supply the head unit certificate and private key at run time, through the Rust API, as in-memory PEM (text encoding) data. The example application must read them from file paths given on the command line or in its configuration.
+
+- Without credentials, session start must fail with a clear error. There is no fallback.
+- Authentication must stay enabled.
+- The SDK must never log or write the key.
+- The repository, binaries and releases must contain no certificate or private key. `.gitignore` and `scripts/check-secrets.sh` reject credential files.
+- Tests must generate a temporary certificate at run time.
+
+A phone may reject a certificate at any time, for example after an update. The project cannot prevent this.
+
+## Need to Confirm
+
+1. Whether a current Android Auto release accepts the test credentials of the developer. Without this, no real session is possible. Check with a real phone in M0, and again after phone updates.
+2. Whether the TLS handshake is carried inside protocol frames. This affects the design of the core. Check the protocol sources.
+3. Whether the developer head unit server on the phone accepts a TCP connection from the SDK. This affects testing without USB. Check with a real phone.
+
+## Related documents
+
+- [Requirements](requirements.md)
+- [Verification](verification.md)
