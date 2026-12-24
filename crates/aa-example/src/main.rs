@@ -34,6 +34,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Exit status: 0 on success, 1 if the phone could not be opened, 2 for a wrong
 /// command line. Errors go to standard error.
 fn main() -> ExitCode {
+    // Not `env::args`, which panics on an argument that is not Unicode. A lossy
+    // copy cannot parse as a USB ID, so such an argument is still rejected.
     let args: Vec<String> = env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())

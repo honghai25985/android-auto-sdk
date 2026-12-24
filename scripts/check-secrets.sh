@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 #
 # Purpose:      Fail if a credential is tracked by git.
+# Responsibilities: scan tracked file names and contents and report findings.
+# Does not own: removing a finding, or what git ignores.
+# Constraints:  needs a git work tree.
 # Checks:       key and certificate file names, and private key or certificate
 #               blocks, in both the index and the work tree of tracked files.
 # Not checked:  untracked files and past commits.

@@ -1,4 +1,8 @@
 # Purpose:     Manifest of the TCP transport adapter crate.
+# Responsibilities: package data, dependencies and lint inheritance of the TCP
+#              adapter.
+# Does not own: the transport interface, which aa-platform defines.
+# Dependencies: aa-platform.
 # Consumer:    cargo.
 # Constraints: std::net only.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html

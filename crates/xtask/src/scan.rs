@@ -329,6 +329,7 @@ impl Scanner<'_> {
             self.fail(line, message);
         }
         self.push(TagKind::Satisfies, tags.satisfies, None, line);
+        // `validate` rejects a second case, so the last one is the only one.
         self.push(TagKind::Verifies, tags.verifies, tags.cases.pop(), line);
     }
 

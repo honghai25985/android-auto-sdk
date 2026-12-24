@@ -1,4 +1,8 @@
 # Purpose:     Manifest of the protocol core crate.
+# Responsibilities: package data and lint inheritance of aa-core.
+# Does not own: the workspace settings and the dependency check
+#              (scripts/check-core-deps.sh).
+# Dependencies: none besides the standard library.
 # Consumer:    cargo.
 # Constraints: no OS, board, multimedia or GUI dependency.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html

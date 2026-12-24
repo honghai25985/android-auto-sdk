@@ -1,7 +1,9 @@
 //! Tests of discovery and re-enumeration against a scripted bus.
 //!
 //! Responsibilities: which device is opened, when a start request is sent, the
-//! time limit and the errors. Does not cover `NusbBus` or a real phone.
+//! time limit and the errors.
+//!
+//! Does not own: tests of `NusbBus` or a real phone.
 //!
 //! Dependencies: `aa-adapter-usb`, `aa-platform`.
 //!
@@ -77,17 +79,37 @@ impl FakeBus {
 }
 
 impl Bus for FakeBus {
+    /// Returns the next listing of the script and counts the call.
+    ///
+    /// # Errors
+    ///
+    /// None.
+    ///
+    /// # Panics
+    ///
+    /// If the script has no listing.
     fn devices(&self) -> Result<Vec<UsbId>, AoaError> {
         let index = self.listed.get();
         self.listed.set(index + 1);
         Ok(self.listings[index.min(self.listings.len() - 1)].clone())
     }
 
+    /// Records the request.
+    ///
+    /// # Errors
+    ///
+    /// The scripted `start_error`, converted to [`AoaError`].
     fn start(&self, id: UsbId, _: &AccessoryIdentity<'_>) -> Result<(), AoaError> {
         self.calls.borrow_mut().push(Call::Start(id));
         self.start_error.map_or(Ok(()), |error| Err(error().into()))
     }
 
+    /// Records the call and returns a [`DeadLink`].
+    ///
+    /// # Errors
+    ///
+    /// [`AoaError::PermissionDenied`] while `denied_opens` is above zero; each
+    /// such call lowers it by one.
     fn open(&self, id: UsbId) -> Result<Transport, AoaError> {
         self.calls.borrow_mut().push(Call::Open(id));
         if let Some(left) = self.denied_opens.get().checked_sub(1) {
@@ -105,12 +127,22 @@ impl Bus for FakeBus {
 struct DeadLink;
 
 impl TransportReader for DeadLink {
+    /// Reads nothing.
+    ///
+    /// # Errors
+    ///
+    /// Always [`TransportError::Closed`].
     fn read(&mut self, _: &mut [u8], _: Duration) -> Result<usize, TransportError> {
         Err(TransportError::Closed)
     }
 }
 
 impl TransportWriter for DeadLink {
+    /// Sends nothing.
+    ///
+    /// # Errors
+    ///
+    /// Always [`TransportError::Closed`].
     fn write_all(&mut self, _: &[u8], _: Duration) -> Result<(), TransportError> {
         Err(TransportError::Closed)
     }
@@ -197,6 +229,7 @@ fn permission_error_names_udev() {
         ..FakeBus::new(vec![vec![PHONE]])
     };
     let open_denied = || FakeBus {
+        // More denials than any run can use up: access never arrives.
         denied_opens: Cell::new(usize::MAX),
         ..FakeBus::new(vec![vec![PHONE], vec![ACCESSORY]])
     };

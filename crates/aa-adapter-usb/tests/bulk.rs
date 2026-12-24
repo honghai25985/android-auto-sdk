@@ -1,9 +1,12 @@
 //! Tests of the byte stream over bulk IN transfers, against scripted transfers.
 //!
 //! Responsibilities: leftover bytes, zero-length transfers and time limits.
-//! Does not cover a real USB endpoint.
+//!
+//! Does not own: tests of a real USB endpoint.
 //!
 //! Dependencies: `aa-adapter-usb`, `aa-platform`.
+//!
+//! Constraints: uses no USB device.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -22,6 +25,15 @@ const SHORT: Duration = Duration::from_millis(50);
 struct Script(VecDeque<Result<Vec<u8>, TransportError>>);
 
 impl BulkIn for Script {
+    /// Returns the next scripted result at once; the time limit is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The scripted error.
+    ///
+    /// # Panics
+    ///
+    /// If the script is used up.
     fn transfer(&mut self, _: Duration) -> Result<Vec<u8>, TransportError> {
         self.0.pop_front().expect("unexpected transfer")
     }
@@ -31,6 +43,11 @@ impl BulkIn for Script {
 struct Silent;
 
 impl BulkIn for Silent {
+    /// Returns an empty transfer at once; the time limit is ignored.
+    ///
+    /// # Errors
+    ///
+    /// None.
     fn transfer(&mut self, _: Duration) -> Result<Vec<u8>, TransportError> {
         Ok(Vec::new())
     }
@@ -48,6 +65,7 @@ fn reader<const N: usize>(transfers: [Result<Vec<u8>, TransportError>; N]) -> Ch
 /// Verifies: F-02
 #[test]
 fn chunk_reader_keeps_leftover() {
+    // A counting pattern, so that lost or reordered bytes change the result.
     let sent: Vec<u8> = (0..=u8::MAX).cycle().take(512).collect();
     let mut reader = reader([Ok(sent.clone())]);
     let mut received = Vec::new();

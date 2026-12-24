@@ -8,8 +8,8 @@
 //!
 //! Dependencies: `nusb` for USB, `aa-platform` for the transport types.
 //!
-//! Constraints: blocking calls; tested on no real device yet. Only the device
-//! that the caller names receives vendor requests.
+//! Constraints: blocking calls; tried with one phone only, without bulk data.
+//! Only the device that the caller names receives vendor requests.
 //!
 //! Protocol source (AOA):
 //! <https://source.android.com/docs/core/interaction/accessories/aoa>.
@@ -369,7 +369,7 @@ impl Bus for NusbBus {
     fn open(&self, id: UsbId) -> Result<Transport, AoaError> {
         let device = find(id)?.open().wait().map_err(platform_error)?;
         // AOA asks the host to select configuration 1. This relies on the
-        // kernel having done so already, which is unverified on a real phone.
+        // kernel having done so already, seen with one phone only (TC-900).
         let interface = device
             .claim_interface(ACCESSORY_INTERFACE)
             .wait()

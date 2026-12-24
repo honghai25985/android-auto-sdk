@@ -1,4 +1,8 @@
 # Purpose:     Fuzz targets of the SDK.
+# Responsibilities: the fuzz package, its targets and its copy of the lints.
+# Does not own: the code under test and the length of a run
+#              (scripts/release-check.sh).
+# Dependencies: aa-core and libfuzzer-sys.
 # Consumer:    cargo-fuzz: `cargo +nightly fuzz run <target>`.
 # Constraints: needs a nightly toolchain; excluded from the root workspace.
 #              fuzz/Cargo.lock is committed.

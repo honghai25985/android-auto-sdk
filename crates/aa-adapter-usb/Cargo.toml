@@ -1,4 +1,9 @@
 # Purpose:     Manifest of the USB transport adapter crate.
+# Responsibilities: package data, dependencies and lint inheritance of the USB
+#              adapter.
+# Does not own: the transport interface, which aa-platform defines, and USB
+#              access rights.
+# Dependencies: aa-platform and nusb.
 # Consumer:    cargo.
 # Constraints: nusb is pure Rust, so no C library is needed. Linux is the only
 #              target so far.

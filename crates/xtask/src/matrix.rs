@@ -91,6 +91,7 @@ pub fn check(root: &Path) -> Result<(), TraceError> {
         Err(error) if error.kind() != ErrorKind::NotFound => {
             Err(TraceError::new(format!("{OUTPUT}: {error}")))
         }
+        // A missing file is stale too: the same command repairs both.
         _ => Err(TraceError::new(format!(
             "{OUTPUT} is stale; run `cargo xtask trace`"
         ))),
@@ -128,6 +129,7 @@ fn scan_crates(root: &Path) -> Result<Vec<Tag>, TraceError> {
 fn package_files(package: &Path) -> Result<Vec<PathBuf>, TraceError> {
     let mut files = Vec::new();
     for path in entries(package)? {
+        // Build output holds generated sources, which must not count.
         if path.is_dir() && path.file_name().is_some_and(|n| n != "target") {
             files.extend(rust_files(&path)?);
         } else if path.extension().is_some_and(|e| e == "rs") {
@@ -144,6 +146,7 @@ fn entries(dir: &Path) -> Result<Vec<PathBuf>, TraceError> {
     let fail = |e| TraceError::new(format!("{}: {e}", dir.display()));
     let listing = match fs::read_dir(dir) {
         Ok(listing) => listing,
+        // A tree need not have every directory, such as `fuzz/`.
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(fail(error)),
     };
@@ -151,6 +154,7 @@ fn entries(dir: &Path) -> Result<Vec<PathBuf>, TraceError> {
         .map(|entry| entry.map(|e| e.path()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(fail)?;
+    // The listing order of a directory is unspecified.
     paths.sort();
     Ok(paths)
 }
@@ -275,6 +279,7 @@ impl Row {
         let mut automated: Vec<&str> = tagged(tags, TagKind::Verifies, id)
             .filter_map(|t| t.test_case.as_deref())
             .collect();
+        // Tags are ordered by item path, but the cell lists cases by ID.
         automated.sort_unstable();
         let mut proof: Vec<String> = automated
             .iter()

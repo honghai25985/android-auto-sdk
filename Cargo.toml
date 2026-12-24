@@ -1,4 +1,7 @@
 # Purpose:     Cargo workspace for the Android Auto receiver SDK.
+# Responsibilities: workspace members, shared package fields and shared lints.
+# Does not own: the dependencies of each member, which its own manifest names.
+# Dependencies: the member manifests under crates/.
 # Consumer:    cargo; member crates inherit [workspace.package] and
 #              [workspace.lints] with `.workspace = true`.
 # Constraints: Cargo.lock is committed.

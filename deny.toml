@@ -1,0 +1,29 @@
+# Purpose:     Dependency license and source policy (requirement Q-05).
+# Responsibilities: allowed licenses and allowed dependency sources.
+# Does not own: the choice of dependencies, and running the check
+#              (scripts/ci.sh).
+# Dependencies: cargo-deny.
+# Consumer:    cargo-deny, run by scripts/ci.sh for the workspace and for fuzz/.
+# Constraints: allow only licenses that are compatible with GPL-3.0.
+# Schema:      https://embarkstudios.github.io/cargo-deny/checks/cfg.html
+
+[licenses]
+# SPDX identifiers. A dependency passes if its license expression can be met
+# with these alone.
+allow = [
+  "Apache-2.0",
+  "GPL-3.0-or-later",
+  "MIT",
+  # Used by libfuzzer-sys (fuzz/ only).
+  "NCSA",
+  # Used by unicode-ident (xtask).
+  "Unicode-3.0",
+]
+# One list serves the workspace and fuzz/, and neither uses all of it.
+unused-allowed-license = "allow"
+
+[sources]
+# Only crates.io (the default allowed registry): no other registry and no git
+# dependency.
+unknown-registry = "deny"
+unknown-git = "deny"

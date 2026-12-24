@@ -1,9 +1,12 @@
 //! Tests of AOA negotiation against a recording mock.
 //!
-//! Responsibilities: request order, data and error mapping. Does not cover a
-//! real USB stack or phone.
+//! Responsibilities: request order, data and error mapping.
+//!
+//! Does not own: tests of a real USB stack or phone.
 //!
 //! Dependencies: `aa-adapter-usb`, `aa-platform`.
+//!
+//! Constraints: uses no USB device.
 
 use std::cell::RefCell;
 use std::io;
@@ -60,6 +63,13 @@ fn stall() -> TransportError {
 }
 
 impl ControlIo for Mock {
+    /// Records the request and copies the scripted reply into `buf`, which must
+    /// be at least as long as the reply (panics otherwise). Returns its length in
+    /// bytes.
+    ///
+    /// # Errors
+    ///
+    /// The scripted failure, or a stall if there is no reply.
     fn control_in(&self, request: u8, index: u16, buf: &mut [u8]) -> Result<usize, TransportError> {
         self.calls.borrow_mut().push(Call::In(request, index));
         self.check(request, index)?;
@@ -70,6 +80,11 @@ impl ControlIo for Mock {
         Ok(reply.len())
     }
 
+    /// Records the request with a copy of `data`.
+    ///
+    /// # Errors
+    ///
+    /// The scripted failure of this request.
     fn control_out(&self, request: u8, index: u16, data: &[u8]) -> Result<(), TransportError> {
         self.calls
             .borrow_mut()
@@ -199,6 +214,7 @@ fn transport_error_mid_sequence_stops() {
 /// Verifies: F-01
 #[test]
 fn denied_request_is_permission_denied() {
+    // `sent`: requests made up to and including the denied one.
     for (request, index, sent) in [(51, 0, 1), (52, 0, 2), (53, 0, 8)] {
         let device = Mock {
             fail: Some((request, index, || TransportError::PermissionDenied)),

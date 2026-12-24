@@ -1,8 +1,12 @@
 //! Tests of the public API of `aa_core::Engine`: the bound on buffered input.
 //!
+//! Responsibilities: the limit, rejection of a whole chunk and empty input.
+//!
 //! Does not own: parsing tests; the engine does not parse yet.
 //!
 //! Dependencies: `aa-core` only.
+//!
+//! Constraints: no I/O.
 
 use aa_core::{CoreError, Engine, Limits};
 

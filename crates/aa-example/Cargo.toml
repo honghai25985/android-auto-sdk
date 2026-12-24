@@ -1,4 +1,8 @@
 # Purpose:     Manifest of the example application.
+# Responsibilities: package data, dependencies and lint inheritance of the
+#              example.
+# Does not own: USB access, which aa-adapter-usb implements.
+# Dependencies: aa-adapter-usb.
 # Consumer:    cargo.
 # Constraints: an application, not a library; nothing depends on it.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html

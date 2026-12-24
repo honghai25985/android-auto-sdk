@@ -2,7 +2,7 @@
 
 A portable software development kit (SDK), written in Rust, for the head-unit side of Android Auto projection. A head unit is the in-car device that shows the phone's projected screen. It is for developers who want to add a projection session to their platform through adapters.
 
-**Status:** early development. The SDK cannot run a projection session yet. It contains code that switches a phone to accessory mode over USB, but that code has not been tested with a phone.
+**Status:** early development. The SDK cannot run a projection session yet. It contains code that switches a phone to accessory mode over USB, and it has been run with one phone model. No bulk data has been exchanged with a phone yet.
 
 > [!IMPORTANT]
 > - This project is **unofficial and uncertified**. It is not affiliated with or endorsed by Google.
@@ -20,7 +20,11 @@ A portable software development kit (SDK), written in Rust, for the head-unit si
 ## Prerequisites
 
 - Linux x86_64 with `bash` and `git`.
-- [rustup](https://rustup.rs). It selects Rust 1.94 from `rust-toolchain.toml`, with `clippy` and `rustfmt`.
+- [rustup](https://rustup.rs). It selects Rust 1.94 from `rust-toolchain.toml`, with `clippy`, `rustfmt` and the ARM64 target.
+- The ARM64 cross linker `aarch64-linux-gnu-gcc` (Debian package `gcc-aarch64-linux-gnu`).
+- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): `cargo +nightly install --locked cargo-deny`.
+- A nightly toolchain to install cargo-deny, which needs a newer Rust than 1.94: `rustup toolchain install nightly`.
+- Network access for the first run, to download dependencies.
 
 ## Assumptions
 
@@ -35,6 +39,8 @@ The repository is a git checkout. The credential check reads tracked files throu
    ```
 
 2. Exit status 0 means that all gates pass. On failure, fix the first reported error and run the script again.
+
+For the slower checks of a milestone or release, see [Release checks](docs/verification.md#release-checks).
 
 ## License
 

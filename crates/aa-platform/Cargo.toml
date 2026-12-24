@@ -1,4 +1,7 @@
 # Purpose:     Manifest of the platform interface crate.
+# Responsibilities: package data and lint inheritance of aa-platform.
+# Does not own: the adapters that implement the interfaces.
+# Dependencies: none besides the standard library.
 # Consumer:    cargo.
 # Constraints: interfaces only; standard library only.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html

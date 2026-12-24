@@ -61,6 +61,7 @@ pub(crate) fn comment_lines(source: &str) -> Result<Vec<(usize, &str)>, LexError
     let (mut at, mut counted, mut line) = (0, 0, 1);
     let mut lines = Vec::new();
     while at < source.len() {
+        // A literal can contain `//` or `/*`, so it is skipped as a whole.
         if let Some(literal) = literals.next_if(|range| range.start <= at) {
             at = at.max(literal.end);
             continue;

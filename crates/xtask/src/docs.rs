@@ -362,6 +362,8 @@ fn visible_lines(text: &str) -> Vec<(usize, String)> {
         }
         let was_in_comment = in_comment;
         let visible = strip_comments(line, &mut in_comment);
+        // Keep real blank lines, which end a table, and drop lines that only a
+        // comment made blank.
         if (!was_in_comment && visible == line) || !visible.trim().is_empty() {
             lines.push((number, visible));
         }
@@ -445,6 +447,7 @@ fn tables(lines: &[(usize, String)]) -> Tables<'_> {
             table = None;
             continue;
         };
+        // The first row of a table decides how all of its rows are read.
         let is_header = table.is_none();
         match *table.get_or_insert_with(|| Table::of(cells[0])) {
             Table::Ids if !is_header && !is_separator(&cells) => found.rows.push(TableRow {

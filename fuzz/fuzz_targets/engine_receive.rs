@@ -3,9 +3,13 @@
 //! Checks that the buffer never exceeds its limit and that each chunk is
 //! appended whole or not at all.
 //!
+//! Responsibilities: generating the limit and the chunks.
+//!
 //! Does not own: parsing checks; the engine does not parse yet.
 //!
 //! Dependencies: `aa-core`, `libfuzzer-sys` (nightly toolchain).
+//!
+//! Constraints: needs a nightly toolchain and `cargo-fuzz`.
 
 #![no_main]
 #![forbid(unsafe_code)]

@@ -29,7 +29,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far only buffers inbound bytes within a limit, the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. The USB code has run only against mocks, not with a phone. All other parts below are design requirements.
+Only the `aa-core` crate, which so far only buffers inbound bytes within a limit, the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -133,7 +133,7 @@ sequenceDiagram
 
 Covers: D-01, D-02, D-03, D-04, D-05, I-01, I-02, I-03, I-06, Q-01, Q-03, Q-05
 
-Strong rustdoc documentation is a primary goal, not a finishing step. Every automated gate must be a local script. A hosted build service must run the same scripts if the repository gets a remote. The gate script is `scripts/ci.sh`; [Verification](verification.md#automated-gates) lists what it checks. Fuzzing (testing with generated input) uses `cargo-fuzz`.
+Strong rustdoc documentation is a primary goal, not a finishing step. Every automated gate must be a local script. A hosted build service must run the same scripts if the repository gets a remote. The gate scripts are `scripts/ci.sh`, run for every change, and `scripts/release-check.sh`, run for a milestone or release. [Verification](verification.md#automated-gates) lists the automated gates, and [Release checks](verification.md#release-checks) the slower ones. Fuzzing (testing with generated input) uses `cargo-fuzz`.
 
 ## DS-06 Traceability
 
@@ -187,7 +187,7 @@ A phone may reject a certificate at any time, for example after an update. The p
 2. Whether the TLS handshake is carried inside protocol frames. This affects the design of the core. Check the protocol sources.
 3. Whether the developer head unit server on the phone accepts a TCP connection from the SDK. This affects testing without USB. Check with a real phone.
 4. Whether a phone needs a zero-length packet after a USB write that ends on a packet boundary. The USB adapter sends none. Without it, the phone could hold back the data until more arrives. Check with a real phone in M2.
-5. Whether Linux has already selected USB configuration 1 when the phone returns in accessory mode. The AOA documentation asks the host to select it, and the USB adapter relies on the operating system for this. Check with a real phone.
+5. Whether Linux has already selected USB configuration 1 when the phone returns in accessory mode. The AOA documentation asks the host to select it, and the USB adapter relies on the operating system for this. With one phone on Linux Mint 22.3, the adapter could claim the interface without selecting it. Check with other phones and hosts.
 
 ## Related documents
 

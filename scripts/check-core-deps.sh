@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 #
 # Purpose:      Keep the protocol core free of dependencies (requirement I-04).
+# Responsibilities: read the dependency tree of aa-core and judge it.
+# Does not own: the manifests, or whether the core does I/O.
+# Constraints:  runs inside this repository; needs a current Cargo.lock.
 # Checks:       normal dependencies of aa-core, for every target and feature;
 #               build and dev dependencies are not checked.
 # Dependencies: bash, cargo.

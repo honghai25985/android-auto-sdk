@@ -85,6 +85,7 @@ fn round_trip() {
     link.writer.write_all(&up, Duration::MAX).unwrap();
 
     let mut received = Vec::with_capacity(down.len());
+    // Small and odd, so that reads split the data at many places.
     let mut buf = [0; 7];
     while received.len() < down.len() {
         let len = link.reader.read(&mut buf, TIMEOUT).unwrap();
@@ -105,6 +106,7 @@ fn peer_close_is_closed() {
     drop(peer);
 
     let mut buf = [0; 8];
+    // Twice: the end of the link must be reported again, not only once.
     for _ in 0..2 {
         let result = link.reader.read(&mut buf, TIMEOUT);
         assert!(matches!(result, Err(TransportError::Closed)), "{result:?}");
@@ -203,6 +205,7 @@ fn write_timeout_covers_the_whole_call() {
 
     assert!(matches!(result, Err(TransportError::Timeout)), "{result:?}");
     assert!(start.elapsed() < WRITE_BOUND);
+    // Ends the drain thread, which would otherwise wait for more data.
     drop(stop);
     drain.join().unwrap();
 }

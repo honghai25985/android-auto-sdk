@@ -1,4 +1,9 @@
-# Purpose:     Pin the toolchain used to build and check the workspace.
+# Purpose:     Pin the toolchain used to build and check the workspace,
+#              including the ARM64 cross-compilation target.
+# Responsibilities: the Rust release, its components and the ARM64 target.
+# Does not own: the nightly toolchain of the release checks, or the ARM64
+#              linker.
+# Dependencies: rustup.
 # Consumer:    rustup.
 # Constraints: keep equal to rust-version in Cargo.toml.
 # Schema:      https://rust-lang.github.io/rustup/overrides.html#the-toolchain-file
@@ -6,3 +11,4 @@
 [toolchain]
 channel = "1.94"
 components = ["clippy", "rustfmt"]
+targets = ["aarch64-unknown-linux-gnu"]

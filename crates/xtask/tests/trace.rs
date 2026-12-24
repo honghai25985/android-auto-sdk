@@ -3,6 +3,9 @@
 //! Each test builds a small repository tree in a temporary directory and runs
 //! the generator on it.
 //!
+//! Responsibilities: tags, links, rejected sources, the milestone gate and the
+//! status column.
+//!
 //! Does not own: the content of this repository's documents.
 //!
 //! Dependencies: `xtask` library and the standard library.
@@ -57,6 +60,7 @@ struct Tree(PathBuf);
 impl Tree {
     /// Creates a valid tree; `name` must be unique among the tests.
     fn new(name: &str) -> Self {
+        // The process ID keeps two test runs at once apart.
         let root = std::env::temp_dir().join(format!("xtask-{}-{name}", std::process::id()));
         let tree = Tree(root);
         tree.write("docs/requirements.md", REQUIREMENTS);

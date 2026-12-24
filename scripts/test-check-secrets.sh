@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 #
 # Purpose:      Test check-secrets.sh against a throwaway git repository.
+# Responsibilities: build the cases and compare the results with expectations.
+# Does not own: the check itself, or the repository of the project.
+# Constraints:  writes only to a temporary directory, which it removes.
 # Covers:       a clean tree passes; a tracked key file, a private key block
 #               (staged or unstaged) and a certificate block each fail.
 # Dependencies: bash, git, mktemp.
@@ -41,6 +44,7 @@ git add a.txt
 expect pass "only a.txt tracked"
 
 echo dummy >a.pem
+# Forced, because an ignore rule of the developer may list the file.
 git add -f a.pem
 expect fail "tracked a.pem"
 git rm -q -f a.pem

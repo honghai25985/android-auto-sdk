@@ -1,4 +1,7 @@
 # Purpose:     Manifest of the repository automation tool (`cargo xtask`).
+# Responsibilities: package data, dependencies and lint inheritance of xtask.
+# Does not own: the `cargo xtask` alias (.cargo/config.toml).
+# Dependencies: syn and proc-macro2.
 # Consumer:    cargo.
 # Constraints: developer tool only; no SDK crate may depend on it.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
