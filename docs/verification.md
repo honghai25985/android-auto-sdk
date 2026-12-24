@@ -90,9 +90,11 @@ This table states how each requirement must be checked. It is a plan, not a resu
 | Measurement | T-01 to T-07 |
 | To be defined | F-17 |
 
-The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It does not cover message ID values, message types or session states.
+The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It also covers the session states up to authentication. It does not cover the messages after authentication.
 
-The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It does not cover the channel list of a session or a real phone. The Q-02 status covers only the input and reassembly buffers.
+The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It does not cover the channel list of a session or a real phone. The Q-02 status covers the input and reassembly buffers and the engine queues.
+
+The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. It does not cover real TLS or a real phone.
 
 The F-02 status covers TCP over loopback, and the byte stream logic for received USB bulk data against a mock. It does not cover writing over USB, real USB transfers or a real phone.
 
@@ -104,8 +106,8 @@ Record here the evidence for requirements checked by review, CI job, developer b
 
 | ID | Evidence | Result |
 |---|---|---|
-| I-01 | Review: the SDK is a Rust API only, with no C or C++ API, and its crates have version 0.1.0. No release exists, so compatibility between releases has not been checked. | pass |
-| I-02 | Review of the public items of `aa-core`, `aa-platform`, `aa-adapter-tcp` and `aa-adapter-usb`: ownership, thread safety, blocking and cancellation are stated or follow from the type. The API has no events or callbacks. | pass |
+| I-01 | Review: the SDK is a Rust API only, with no C or C++ API, and its crates have version 0.2.0. `scripts/release-check.sh` compares the API with the latest release tag. | pass |
+| I-02 | Review of the public items of `aa-core`, `aa-platform`, `aa-adapter-tcp` and `aa-adapter-usb`: ownership, thread safety, blocking and cancellation are stated or follow from the type. The API has no callbacks; `aa-core` reports owned events that the caller polls. | pass |
 | I-03 | `scripts/release-check.sh` built the workspace for x86_64 and cross-compiled it for `aarch64-unknown-linux-gnu`. A manual `file target/aarch64-unknown-linux-gnu/debug/aa-example` reported an ARM aarch64 executable; no script checks this. Nothing ran on ARM64 hardware. | pass |
 | I-04 | `scripts/check-core-deps.sh`: `aa-core` has no normal dependency, for all targets and features. | pass |
 | I-06 | `cargo +1.94 build --workspace --offline --locked` into an empty target directory, after `cargo fetch --locked`. The network stayed connected; `--offline` stops cargo from using it. | pass |
@@ -113,7 +115,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | Q-05 | `scripts/release-check.sh`: `cargo deny check licenses sources` passed and `cargo deny list` listed the license of every dependency, for the workspace and `fuzz/`. | pass |
 | D-01 | Review of the headers of all Rust, shell and TOML files: each states identity, purpose, responsibilities, what it does not own, dependencies (or none) and, where relevant, constraints. Not covered: Markdown documents, `LICENSE` and generated files. | pass |
 | D-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/`, with both targets, passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
-| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as is the version request test vector in `crates/aa-core/tests/wire.rs`. No other crate has protocol facts. | pass |
+| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start values in `engine.rs` and DS-09 and the version request test vector in `crates/aa-core/tests/wire.rs`. No other crate has protocol facts. | pass |
 | D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | R-01 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
 

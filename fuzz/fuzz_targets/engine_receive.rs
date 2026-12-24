@@ -1,11 +1,12 @@
 //! Fuzz target: arbitrary chunks into `Engine::receive`.
 //!
-//! Checks that the buffer never exceeds its limit and that each chunk is
-//! appended whole or not at all.
+//! Checks that no input panics the session state machine and that nothing is
+//! queued after it closed.
 //!
-//! Responsibilities: generating the limit and the chunks.
+//! Responsibilities: generating the limit and the chunks, and a stand-in for
+//! TLS that lets the input reach every state.
 //!
-//! Does not own: parsing checks; the engine does not parse yet.
+//! Does not own: TLS itself.
 //!
 //! Dependencies: `aa-core`, `libfuzzer-sys` (nightly toolchain).
 //!
@@ -14,23 +15,47 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use aa_core::{Engine, Limits};
+use aa_core::{Engine, Event, Limits, Tls, TlsError};
 use libfuzzer_sys::fuzz_target;
+
+/// Copies input to plaintext and ends the handshake on the first input.
+#[derive(Default)]
+struct CopyTls {
+    /// Whether any input has arrived.
+    done: bool,
+}
+
+impl Tls for CopyTls {
+    fn read_tls(&mut self, input: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError> {
+        if self.done {
+            plaintext.extend_from_slice(input);
+        }
+        self.done = true;
+        Ok(())
+    }
+
+    fn take_output(&mut self, _out: &mut Vec<u8>) {}
+
+    fn is_handshaking(&self) -> bool {
+        !self.done
+    }
+}
 
 // The limit is generated too, and kept to 16 bits: libFuzzer inputs are a few
 // kilobytes, so a large limit such as the default would never be reached.
 fuzz_target!(|input: (u16, Vec<Vec<u8>>)| {
     let (limit, chunks) = input;
-    let limit = usize::from(limit);
-    let mut engine = Engine::new(Limits::default().with_max_inbound_bytes(limit));
+    let limits = Limits::default().with_max_inbound_bytes(usize::from(limit));
+    let mut engine = Engine::new(limits, Box::new(CopyTls::default()));
+    let mut closed = false;
 
     for chunk in chunks {
-        let before = engine.buffered();
-        let expected = match engine.receive(&chunk) {
-            Ok(()) => before + chunk.len(),
-            Err(_) => before,
-        };
-        assert_eq!(engine.buffered(), expected);
-        assert!(engine.buffered() <= limit);
+        engine.receive(&chunk);
+        let transmitted = std::iter::from_fn(|| engine.poll_transmit()).count();
+        for event in std::iter::from_fn(|| engine.poll_event()) {
+            assert!(!closed, "event after close");
+            closed = matches!(event, Event::Closed(_));
+        }
+        assert!(!closed || transmitted == 0, "frame queued after close");
     }
 });

@@ -1,62 +1,31 @@
-//! Tests of the public API of `aa_core::Engine`: the bound on buffered input.
+//! Tests of the public API of `aa_core::Limits`.
 //!
-//! Responsibilities: the limit, rejection of a whole chunk and empty input.
+//! Responsibilities: the defaults and builder methods of the session limits.
 //!
-//! Does not own: parsing tests; the engine does not parse yet.
+//! Does not own: what the engine does at a limit (see `session.rs`).
 //!
 //! Dependencies: `aa-core` only.
 //!
 //! Constraints: no I/O.
 
-use aa_core::{CoreError, Engine, Limits};
+use aa_core::Limits;
 
-/// A chunk that does not fit is rejected whole; one that fits exactly is kept.
+/// The defaults are bounded, and each builder replaces its own field.
 ///
-/// Test case: TC-025
-/// Verifies: Q-01
+/// Test case: TC-082
+/// Verifies: Q-02
 #[test]
-fn inbound_buffer_is_bounded_and_all_or_nothing() {
-    let mut engine = Engine::new(Limits::default().with_max_inbound_bytes(4));
+fn limits_have_defaults_and_builders() {
+    let defaults = Limits::default();
+    assert_eq!(defaults.max_inbound_bytes, 1024 * 1024);
+    assert_eq!(defaults.max_pending_events, 256);
+    assert_eq!(defaults.max_pending_transmit_bytes, 1024 * 1024);
 
-    assert_eq!(engine.receive(&[1, 2, 3]), Ok(()));
-    assert_eq!(engine.buffered(), 3);
-
-    let full = CoreError::InboundFull {
-        limit: 4,
-        rejected: 2,
-    };
-    assert_eq!(engine.receive(&[4, 5]), Err(full));
-    assert_eq!(engine.buffered(), 3);
-
-    assert_eq!(engine.receive(&[]), Ok(()));
-    assert_eq!(engine.receive(&[4]), Ok(()));
-    assert_eq!(engine.buffered(), 4);
-}
-
-/// The default limit is 1 MiB, inclusive.
-///
-/// Test case: TC-026
-/// Verifies: Q-01
-#[test]
-fn default_limit_is_one_mebibyte() {
-    let limit = Limits::default().max_inbound_bytes;
-    assert_eq!(limit, 1024 * 1024);
-
-    let mut engine = Engine::new(Limits::default());
-    assert_eq!(engine.receive(&vec![0; limit]), Ok(()));
-    assert!(engine.receive(&[0]).is_err());
-}
-
-/// The builder method sets the limit that the engine enforces; the last call
-/// wins.
-///
-/// Test case: TC-061
-/// Verifies: Q-01
-#[test]
-fn builder_sets_the_inbound_limit() {
-    let limits = Limits::default()
-        .with_max_inbound_bytes(9)
-        .with_max_inbound_bytes(0);
-    assert_eq!(limits.max_inbound_bytes, 0);
-    assert!(Engine::new(limits).receive(&[1]).is_err());
+    let limits = defaults
+        .with_max_inbound_bytes(1)
+        .with_max_pending_events(2)
+        .with_max_pending_transmit_bytes(3);
+    assert_eq!(limits.max_inbound_bytes, 1);
+    assert_eq!(limits.max_pending_events, 2);
+    assert_eq!(limits.max_pending_transmit_bytes, 3);
 }

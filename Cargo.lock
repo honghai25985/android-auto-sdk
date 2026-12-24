@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "aa-adapter-tcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aa-platform",
 ]
 
 [[package]]
 name = "aa-adapter-usb"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aa-platform",
  "nusb",
@@ -19,18 +19,18 @@ dependencies = [
 
 [[package]]
 name = "aa-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "aa-example"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aa-adapter-usb",
 ]
 
 [[package]]
 name = "aa-platform"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "bitflags"
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "syn 2.0.119",
