@@ -1,0 +1,47 @@
+# Purpose:     Fuzz targets of the SDK.
+# Responsibilities: the fuzz package, its targets and its copy of the lints.
+# Does not own: the code under test and the length of a run
+#              (scripts/release-check.sh).
+# Dependencies: aa-core and libfuzzer-sys.
+# Consumer:    cargo-fuzz: `cargo +nightly fuzz run <target>`.
+# Constraints: needs a nightly toolchain; excluded from the root workspace.
+#              fuzz/Cargo.lock is committed.
+# Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
+
+# Its own workspace root, so that cargo does not pick up the manifest of a
+# parent directory, such as the main checkout of a git worktree.
+[workspace]
+
+[package]
+name = "aa-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Read by cargo-fuzz to recognize the package.
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+aa-core = { path = "../crates/aa-core" }
+# libFuzzer binding. License: (MIT OR Apache-2.0) AND NCSA.
+libfuzzer-sys = "0.4"
+
+# A copy of the root lints: an excluded package cannot inherit them.
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+[lints.clippy]
+missing_docs_in_private_items = "deny"
+pedantic = { level = "warn", priority = -1 }
+
+[[bin]]
+name = "engine_receive"
+path = "fuzz_targets/engine_receive.rs"
+# A fuzz target has no libtest harness, docs or benchmarks; cargo must not
+# try to build any of them from it.
+test = false
+doc = false
+bench = false

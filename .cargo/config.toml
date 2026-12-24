@@ -1,0 +1,15 @@
+# Purpose:     Project-wide cargo settings.
+# Responsibilities: the `xtask` alias and the ARM64 linker.
+# Does not own: installing the linker, and the toolchain (rust-toolchain.toml).
+# Dependencies: aarch64-linux-gnu-gcc for ARM64 builds.
+# Consumer:    cargo, for every command run inside the repository.
+# Constraints: the alias works only inside this repository.
+# Schema:      https://doc.rust-lang.org/cargo/reference/config.html
+
+[alias]
+# Repository automation; see crates/xtask.
+xtask = "run -q -p xtask --"
+
+[target.aarch64-unknown-linux-gnu]
+# GNU cross linker for ARM64 (Debian package gcc-aarch64-linux-gnu).
+linker = "aarch64-linux-gnu-gcc"
