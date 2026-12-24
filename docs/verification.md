@@ -68,6 +68,8 @@ The Q-01 status covers only the buffered input length. It does not cover identif
 
 The F-02 status covers TCP over loopback only. It does not cover USB bulk transfer or a real phone.
 
+The F-01 status covers the AOA setup requests against a mock only. It does not cover device discovery, reconnection in accessory mode or a real phone.
+
 ## Evidence
 
 Record here the evidence for requirements checked by review, CI job, developer build or measurement. `Result` is `pass`, `fail` or `not run`. No evidence is recorded yet.

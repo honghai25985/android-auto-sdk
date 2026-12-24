@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aa-adapter-usb"
+version = "0.1.0"
+dependencies = [
+ "aa-platform",
+]
+
+[[package]]
 name = "aa-core"
 version = "0.1.0"
 

@@ -1,7 +1,7 @@
 //! `aa-platform`: the interfaces that platform adapters implement.
 //!
 //! Responsibilities: the byte transport traits and their error, shared by the
-//! adapters. Implemented by `aa-adapter-tcp`; no USB adapter exists yet.
+//! adapters. Implemented by `aa-adapter-tcp`; no USB transport exists yet.
 //!
 //! Does not own: any I/O, protocol parsing or reconnection policy.
 //!

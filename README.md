@@ -40,6 +40,8 @@ The repository is a git checkout. The credential check reads tracked files throu
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
+Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
+
 ## Related documents
 
 - [Requirements](docs/requirements.md)
