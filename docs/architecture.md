@@ -29,7 +29,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far only buffers inbound bytes within a limit, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. All other parts below are design requirements.
+Only the `aa-core` crate, which so far only buffers inbound bytes within a limit, the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|

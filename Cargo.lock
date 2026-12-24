@@ -3,7 +3,18 @@
 version = 4
 
 [[package]]
+name = "aa-adapter-tcp"
+version = "0.1.0"
+dependencies = [
+ "aa-platform",
+]
+
+[[package]]
 name = "aa-core"
+version = "0.1.0"
+
+[[package]]
+name = "aa-platform"
 version = "0.1.0"
 
 [[package]]

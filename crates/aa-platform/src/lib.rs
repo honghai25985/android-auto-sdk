@@ -1,0 +1,197 @@
+//! `aa-platform`: the interfaces that platform adapters implement.
+//!
+//! Responsibilities: the byte transport traits and their error, shared by the
+//! adapters. Implemented by `aa-adapter-tcp`; no USB adapter exists yet.
+//!
+//! Does not own: any I/O, protocol parsing or reconnection policy.
+//!
+//! Dependencies: the standard library only.
+//!
+//! Constraints: blocking calls with timeouts; no async runtime; no `unsafe`.
+
+#![forbid(unsafe_code)]
+
+use std::fmt;
+use std::io;
+use std::time::Duration;
+
+/// Receiving half of a connected byte link.
+///
+/// The link is a byte stream: one `read` can return less than the peer sent in
+/// one write, or bytes of several writes.
+///
+/// # Thread safety
+///
+/// `Send`, so it can move to its own thread, apart from the writer. Calls need
+/// `&mut self`. `Sync` is not required.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{TransportError, TransportReader};
+/// use std::time::Duration;
+///
+/// fn read_header(reader: &mut dyn TransportReader) -> Result<[u8; 4], TransportError> {
+///     let mut header = [0; 4];
+///     let mut filled = 0;
+///     while filled < header.len() {
+///         filled += reader.read(&mut header[filled..], Duration::from_secs(1))?;
+///     }
+///     Ok(header)
+/// }
+/// ```
+///
+/// Satisfies: F-02, DS-03
+pub trait TransportReader: Send {
+    /// Reads at most `buf.len()` bytes into `buf`, which the caller owns.
+    ///
+    /// Returns the number of bytes read, `n > 0`; `Ok(0)` only if `buf` is
+    /// empty, so a caller cannot spin on a dead link.
+    ///
+    /// Blocks until at least one byte arrives or `timeout` passes. A zero
+    /// `timeout` does not block. No received bytes are lost: a later read
+    /// returns them. There is no other cancellation. Use a bounded timeout if
+    /// another thread must be able to stop the reader.
+    ///
+    /// # Errors
+    ///
+    /// - [`TransportError::Timeout`]: nothing arrived in time, or `timeout` is
+    ///   zero. The link stays usable.
+    /// - [`TransportError::Closed`]: the link ended.
+    /// - [`TransportError::PermissionDenied`] or [`TransportError::Io`]: the
+    ///   platform refused or failed the read.
+    fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, TransportError>;
+}
+
+/// Sending half of a connected byte link.
+///
+/// # Thread safety
+///
+/// `Send`, so it can move to its own thread, apart from the reader. Calls need
+/// `&mut self`. `Sync` is not required.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{TransportError, TransportWriter};
+/// use std::time::Duration;
+///
+/// fn greet(writer: &mut dyn TransportWriter) -> Result<(), TransportError> {
+///     writer.write_all(b"hello", Duration::from_secs(1))
+/// }
+/// ```
+///
+/// Satisfies: F-02, DS-03
+pub trait TransportWriter: Send {
+    /// Sends all of `data`, which the caller keeps. Empty `data` succeeds.
+    ///
+    /// Blocks until the platform has accepted every byte or `timeout`, which
+    /// covers the whole call, passes. Success does not mean that the peer has
+    /// received the bytes. A zero `timeout` does not block. There is no other
+    /// cancellation.
+    ///
+    /// # Errors
+    ///
+    /// After any error the link is unusable, because part of `data` may have
+    /// been sent; drop both halves.
+    ///
+    /// - [`TransportError::Timeout`]: not all bytes were accepted in time, or
+    ///   `timeout` is zero and `data` is not empty.
+    /// - [`TransportError::Closed`]: the link ended.
+    /// - [`TransportError::PermissionDenied`] or [`TransportError::Io`]: the
+    ///   platform refused or failed the write.
+    fn write_all(&mut self, data: &[u8], timeout: Duration) -> Result<(), TransportError>;
+}
+
+/// A connected byte link, split so that two threads can read and write at the
+/// same time.
+///
+/// Owns both halves. Drop both to close the link: dropping only one need not
+/// tell the peer.
+///
+/// # Thread safety
+///
+/// `Send` but not `Sync`; move each half to the thread that uses it.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{Transport, TransportError};
+/// use std::time::Duration;
+///
+/// fn echo_once(mut link: Transport) -> Result<(), TransportError> {
+///     let mut buf = [0; 64];
+///     let timeout = Duration::from_secs(1);
+///     let len = link.reader.read(&mut buf, timeout)?;
+///     link.writer.write_all(&buf[..len], timeout)
+/// }
+/// ```
+///
+/// Satisfies: F-02, DS-03
+pub struct Transport {
+    /// Receiving half.
+    pub reader: Box<dyn TransportReader>,
+    /// Sending half.
+    pub writer: Box<dyn TransportWriter>,
+}
+
+/// Why a transport operation failed.
+///
+/// Owns its [`io::Error`], if any.
+///
+/// # Thread safety
+///
+/// `Send` and `Sync`.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::TransportError;
+///
+/// let error = TransportError::Closed;
+/// assert_eq!(error.to_string(), "transport closed");
+/// ```
+///
+/// Satisfies: F-02, DS-03
+#[derive(Debug)]
+// Other transports may need new reasons; callers must already handle unknown
+// ones so that adding one is not a breaking change.
+#[non_exhaustive]
+pub enum TransportError {
+    /// The operation did not finish within its timeout.
+    Timeout,
+    /// The link ended: closed or reset by the peer, or unplugged.
+    Closed,
+    /// The platform denied access to the device or network.
+    PermissionDenied,
+    /// Any other platform error.
+    Io(io::Error),
+}
+
+impl fmt::Display for TransportError {
+    /// Writes the reason. It contains no transferred data, so it is safe to
+    /// log. Blocks only if the formatter's sink blocks.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the formatter's sink.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Timeout => f.write_str("transport timed out"),
+            Self::Closed => f.write_str("transport closed"),
+            Self::PermissionDenied => f.write_str("transport permission denied"),
+            Self::Io(error) => write!(f, "transport I/O error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for TransportError {
+    /// Returns the [`io::Error`] of [`TransportError::Io`], borrowed from
+    /// `self`, and `None` for the other variants. Never blocks.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}

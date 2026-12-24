@@ -1,0 +1,14 @@
+# Purpose:     Manifest of the platform interface crate.
+# Consumer:    cargo.
+# Constraints: interfaces only; standard library only.
+# Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[package]
+name = "aa-platform"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
