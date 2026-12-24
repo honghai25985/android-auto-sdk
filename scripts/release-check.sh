@@ -5,8 +5,8 @@
 # Responsibilities: order the checks and pass on the first failure.
 # Does not own: installing tools, creating tags or checks on real hardware.
 # Gates:        all of ci.sh, tests under AddressSanitizer (with leak
-#               detection), a fuzz run, the dependency license list, semantic
-#               versioning against the latest release tag.
+#               detection), a fuzz run of each target, the dependency license
+#               list, semantic versioning against the latest release tag.
 # Dependencies: those of ci.sh, a nightly toolchain, cargo-fuzz,
 #               cargo-semver-checks.
 # Constraints:  Linux x86_64 only.
@@ -20,7 +20,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Length of the fuzz run in seconds: a smoke test, not a fuzzing campaign.
+# Length of each fuzz run in seconds: a smoke test, not a fuzzing campaign.
 readonly FUZZ_SECONDS=60
 
 bash scripts/ci.sh
@@ -30,7 +30,9 @@ bash scripts/ci.sh
 RUSTFLAGS="-Zsanitizer=address" RUSTDOCFLAGS="-Zsanitizer=address" \
   cargo +nightly test --workspace --locked --target x86_64-unknown-linux-gnu
 
-cargo +nightly fuzz run engine_receive -- "-max_total_time=${FUZZ_SECONDS}"
+for target in engine_receive wire_decode; do
+  cargo +nightly fuzz run "${target}" -- "-max_total_time=${FUZZ_SECONDS}"
+done
 
 # Q-05: every dependency with its license.
 cargo deny list

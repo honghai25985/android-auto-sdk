@@ -1,7 +1,7 @@
 //! Engine skeleton: accepts inbound bytes into a bounded buffer.
 //!
-//! Responsibilities: the limit on buffered input and the error for a full
-//! buffer.
+//! Responsibilities: the limit on buffered input and [`CoreError`], which also
+//! holds the errors of the frame codec.
 //!
 //! Does not own: I/O, the transport, time or parsing. Parsing and time input
 //! arrive in M2.
@@ -17,7 +17,15 @@ use std::fmt;
 /// Source: project default, not a protocol value; to be tuned in M2.
 const DEFAULT_MAX_INBOUND_BYTES: usize = 1024 * 1024;
 
-/// Resource bounds of an [`Engine`].
+/// Default of [`Limits::max_message_bytes`], in bytes (4 MiB).
+///
+/// Source: project default, not a protocol value; chosen to hold a video
+/// frame, to be tuned in M3.
+const DEFAULT_MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Resource bounds of the core: of an [`Engine`] and of the
+/// [`wire`](crate::wire) types. [`Engine`] does not use
+/// [`max_message_bytes`](Self::max_message_bytes) yet.
 ///
 /// Plain data: owns nothing, `Copy`, `Send` and `Sync`.
 ///
@@ -29,6 +37,10 @@ pub struct Limits {
     /// Most inbound bytes the engine holds at once, in bytes. Any value is
     /// valid; `0` rejects every non-empty chunk. Default: 1 MiB.
     pub max_inbound_bytes: usize,
+    /// Most bytes of one reassembled message, and of all unfinished ones
+    /// together, in bytes. Used by [`Assembler`](crate::wire::Assembler).
+    /// Default: 4 MiB.
+    pub max_message_bytes: usize,
 }
 
 impl Default for Limits {
@@ -36,6 +48,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_inbound_bytes: DEFAULT_MAX_INBOUND_BYTES,
+            max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
         }
     }
 }
@@ -59,22 +72,74 @@ impl Limits {
         self.max_inbound_bytes = bytes;
         self
     }
+
+    /// Returns these limits with [`max_message_bytes`](Self::max_message_bytes)
+    /// set to `bytes`; any value is valid. Never blocks; safe on any thread.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use aa_core::Limits;
+    ///
+    /// let limits = Limits::default().with_max_message_bytes(4);
+    /// assert_eq!(limits.max_message_bytes, 4);
+    /// ```
+    ///
+    /// Satisfies: Q-02
+    #[must_use]
+    pub fn with_max_message_bytes(mut self, bytes: usize) -> Self {
+        self.max_message_bytes = bytes;
+        self
+    }
 }
 
 /// Error of the protocol core.
 ///
 /// Plain data: owns nothing, `Copy`, `Send` and `Sync`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Parsing adds variants in M2; callers must already handle unknown ones so
+// Further parsing adds variants; callers must already handle unknown ones so
 // that this is not a breaking change.
 #[non_exhaustive]
 pub enum CoreError {
     /// A chunk did not fit in the inbound buffer and none of it was kept.
     InboundFull {
-        /// Configured [`Limits::max_inbound_bytes`], in bytes.
+        /// Limit of the buffer that rejected the chunk, in bytes.
         limit: usize,
         /// Length of the rejected chunk, in bytes.
         rejected: usize,
+    },
+    /// A frame header announced a frame that can never fit in the buffer.
+    FrameTooLarge {
+        /// Length of the whole frame, header included, in bytes.
+        len: usize,
+        /// Configured buffer limit, in bytes.
+        limit: usize,
+    },
+    /// A frame to send has a payload too long for its kind, see
+    /// [`encode_frame`](crate::wire::encode_frame).
+    PayloadTooLong {
+        /// Length of the payload, in bytes.
+        len: usize,
+    },
+    /// A message, or all unfinished messages together, passed the limit.
+    MessageTooLarge {
+        /// Configured limit, in bytes.
+        limit: usize,
+    },
+    /// A frame does not continue what its channel holds.
+    UnexpectedFragment {
+        /// Channel of the frame.
+        channel: u8,
+    },
+    /// A message is too short to hold its ID.
+    ShortMessage {
+        /// Channel of the message.
+        channel: u8,
+    },
+    /// Frame flags are unknown or do not fit the rest of the frame.
+    BadFlags {
+        /// The flag byte.
+        flags: u8,
     },
 }
 
@@ -91,6 +156,22 @@ impl fmt::Display for CoreError {
                 f,
                 "inbound buffer full: {rejected} bytes rejected, limit {limit} bytes"
             ),
+            Self::FrameTooLarge { len, limit } => {
+                write!(f, "frame of {len} bytes over the limit of {limit} bytes")
+            }
+            Self::PayloadTooLong { len } => {
+                write!(f, "frame payload of {len} bytes is too long to send")
+            }
+            Self::MessageTooLarge { limit } => {
+                write!(f, "message over the limit of {limit} bytes")
+            }
+            Self::UnexpectedFragment { channel } => {
+                write!(f, "unexpected frame on channel {channel}")
+            }
+            Self::ShortMessage { channel } => {
+                write!(f, "message without an ID on channel {channel}")
+            }
+            Self::BadFlags { flags } => write!(f, "invalid frame flags {flags:#04x}"),
         }
     }
 }
