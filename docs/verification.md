@@ -46,6 +46,7 @@ Exit status 0 means that all gates pass. The script stops at the first failure. 
 4. The documentation build, without warnings.
 5. All tests of the workspace.
 6. `docs/traceability.md` matches its sources. The sources follow the rules in [DS-06](architecture.md#ds-06-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
+7. `aa-core` has no normal dependency on another crate (I-04).
 
 ## Verification methods
 
@@ -62,6 +63,8 @@ This table states how each requirement must be checked. It is a plan, not a resu
 | Developer build | I-07 (Yocto builds on both releases) |
 | Measurement | T-01 to T-07 |
 | To be defined | F-17 |
+
+The Q-01 status covers only the buffered input length. It does not cover identifier, type or state checks.
 
 ## Evidence
 

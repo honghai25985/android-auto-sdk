@@ -38,8 +38,8 @@ to tags in code or to the documents it reads.
 | [I-05](requirements.md#i-05) The SDK must ship a fake phone peer (a program that acts as the phone) and session replay. | [DS-03](architecture.md#ds-03-transport) |  |  | planned |
 | [I-06](requirements.md#i-06) The SDK must build offline from the committed `Cargo.lock` with Rust 1.94. | [DS-01](architecture.md#ds-01-crates-and-dependency-rule), [DS-05](architecture.md#ds-05-quality-gates-and-documentation) |  |  | planned |
 | [I-07](requirements.md#i-07) The SDK must provide one Yocto layer, compatible with Yocto 6.0 (wrynose) and 5.0 (scarthgap), that builds the example application for x86_64 and Raspberry Pi 4B images. | [DS-01](architecture.md#ds-01-crates-and-dependency-rule) |  |  | planned |
-| [Q-01](requirements.md#q-01) Lengths, identifiers, types and states of external data must be validated before use. | [DS-02](architecture.md#ds-02-no-io-core), [DS-05](architecture.md#ds-05-quality-gates-and-documentation) |  |  | planned |
-| [Q-02](requirements.md#q-02) Queues and buffers must be bounded, with a defined rule for a full queue or buffer. | [DS-02](architecture.md#ds-02-no-io-core) |  |  | planned |
+| [Q-01](requirements.md#q-01) Lengths, identifiers, types and states of external data must be validated before use. | [DS-02](architecture.md#ds-02-no-io-core), [DS-05](architecture.md#ds-05-quality-gates-and-documentation) | [`aa_core::engine::Engine`](../crates/aa-core/src/engine.rs#L112) | [TC-025](#tc-025), [TC-026](#tc-026) | verified |
+| [Q-02](requirements.md#q-02) Queues and buffers must be bounded, with a defined rule for a full queue or buffer. | [DS-02](architecture.md#ds-02-no-io-core) | [`aa_core::engine::Engine`](../crates/aa-core/src/engine.rs#L112) |  | implemented |
 | [Q-03](requirements.md#q-03) Sanitizers (runtime error detectors) must report no leaks or undefined behavior. | [DS-05](architecture.md#ds-05-quality-gates-and-documentation) |  |  | planned |
 | [Q-04](requirements.md#q-04) Logs must contain no keys, audio, video or personal data. |  |  |  | planned |
 | [Q-05](requirements.md#q-05) Every dependency must be listed with its license. | [DS-01](architecture.md#ds-01-crates-and-dependency-rule), [DS-05](architecture.md#ds-05-quality-gates-and-documentation) |  |  | planned |
@@ -83,3 +83,5 @@ to tags in code or to the documents it reads.
 | <a id="tc-022"></a>[TC-022](../crates/xtask/tests/trace.rs#L651) | [R-02](requirements.md#r-02) | [`xtask::trace::dropped_rows_fail`](../crates/xtask/tests/trace.rs#L651) |
 | <a id="tc-023"></a>[TC-023](../crates/xtask/tests/trace.rs#L679) | [R-03](requirements.md#r-03) | [`xtask::trace::failed_evidence_blocks`](../crates/xtask/tests/trace.rs#L679) |
 | <a id="tc-024"></a>[TC-024](../crates/xtask/tests/trace.rs#L694) | [R-02](requirements.md#r-02) | [`xtask::trace::wrapped_lists_fail`](../crates/xtask/tests/trace.rs#L694) |
+| <a id="tc-025"></a>[TC-025](../crates/aa-core/tests/engine.rs#L14) | [Q-01](requirements.md#q-01) | [`aa_core::engine::inbound_buffer_is_bounded_and_all_or_nothing`](../crates/aa-core/tests/engine.rs#L14) |
+| <a id="tc-026"></a>[TC-026](../crates/aa-core/tests/engine.rs#L39) | [Q-01](requirements.md#q-01) | [`aa_core::engine::default_limit_is_one_mebibyte`](../crates/aa-core/tests/engine.rs#L39) |

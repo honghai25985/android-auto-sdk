@@ -6,6 +6,8 @@
 
 [workspace]
 members = ["crates/*"]
+# The fuzz package needs a nightly toolchain, so stable builds must skip it.
+exclude = ["fuzz"]
 # Feature resolver that respects rust-version when selecting dependencies.
 resolver = "3"
 

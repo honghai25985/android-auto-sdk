@@ -1,0 +1,173 @@
+//! Engine skeleton: accepts inbound bytes into a bounded buffer.
+//!
+//! Responsibilities: the limit on buffered input and the error for a full
+//! buffer.
+//!
+//! Does not own: I/O, the transport, time or parsing. Parsing and time input
+//! arrive in M2.
+//!
+//! Dependencies: the standard library only.
+//!
+//! Constraints: no I/O and no operating system calls; single-threaded state.
+
+use std::fmt;
+
+/// Default of [`Limits::max_inbound_bytes`], in bytes (1 MiB).
+///
+/// Source: project default, not a protocol value; to be tuned in M2.
+const DEFAULT_MAX_INBOUND_BYTES: usize = 1024 * 1024;
+
+/// Resource bounds of an [`Engine`].
+///
+/// Plain data: owns nothing, `Copy`, `Send` and `Sync`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Most inbound bytes the engine holds at once, in bytes. Any value is
+    /// valid; `0` rejects every non-empty chunk. Default: 1 MiB.
+    pub max_inbound_bytes: usize,
+}
+
+impl Default for Limits {
+    /// Returns the project defaults. Never blocks; safe on any thread.
+    fn default() -> Self {
+        Self {
+            max_inbound_bytes: DEFAULT_MAX_INBOUND_BYTES,
+        }
+    }
+}
+
+/// Error of the protocol core.
+///
+/// Plain data: owns nothing, `Copy`, `Send` and `Sync`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Parsing adds variants in M2; callers must already handle unknown ones so
+// that this is not a breaking change.
+#[non_exhaustive]
+pub enum CoreError {
+    /// A chunk did not fit in the inbound buffer and none of it was kept.
+    InboundFull {
+        /// Configured [`Limits::max_inbound_bytes`], in bytes.
+        limit: usize,
+        /// Length of the rejected chunk, in bytes.
+        rejected: usize,
+    },
+}
+
+impl fmt::Display for CoreError {
+    /// Writes the error with its sizes. It contains no received data, so it
+    /// is safe to log. Blocks only if the formatter's sink blocks.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the formatter's sink.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InboundFull { limit, rejected } => write!(
+                f,
+                "inbound buffer full: {rejected} bytes rejected, limit {limit} bytes"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+/// The protocol core: a state machine that performs no I/O.
+///
+/// The caller moves bytes from its transport into [`receive`](Self::receive).
+/// M1 only buffers them: nothing consumes the buffer yet, so once it is full
+/// every further non-empty chunk is rejected.
+///
+/// The engine owns a copy of the buffered bytes and frees it on drop. It has
+/// no callbacks and nothing to cancel.
+///
+/// # Thread safety
+///
+/// `Send` and `Sync`. All mutation needs `&mut self`, so the compiler rules
+/// out concurrent calls; no method blocks or locks.
+///
+/// # Examples
+///
+/// ```
+/// use aa_core::{CoreError, Engine, Limits};
+///
+/// let mut engine = Engine::new(Limits {
+///     max_inbound_bytes: 4,
+/// });
+/// engine.receive(&[1, 2, 3])?;
+///
+/// // Two more bytes do not fit, so neither is kept.
+/// assert_eq!(
+///     engine.receive(&[4, 5]),
+///     Err(CoreError::InboundFull {
+///         limit: 4,
+///         rejected: 2,
+///     })
+/// );
+/// assert_eq!(engine.buffered(), 3);
+/// # Ok::<(), CoreError>(())
+/// ```
+///
+/// Satisfies: DS-02, Q-01, Q-02
+pub struct Engine {
+    /// Bounds fixed at construction.
+    limits: Limits,
+    /// Received bytes. Invariant: `len() <= limits.max_inbound_bytes`; the
+    /// capacity can be larger, below twice the limit for non-tiny limits,
+    /// because `Vec` grows by doubling.
+    inbound: Vec<u8>,
+}
+
+impl Engine {
+    /// Creates an engine with an empty buffer. Does not allocate or block.
+    ///
+    /// # Thread safety
+    ///
+    /// Safe to call from any thread.
+    #[must_use]
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            inbound: Vec::new(),
+        }
+    }
+
+    /// Appends a copy of `bytes`, untrusted input of any length, to the
+    /// inbound buffer. The caller keeps ownership of `bytes`.
+    ///
+    /// All or nothing: a chunk is never truncated, because a gap in the
+    /// stream would corrupt all later parsing. May allocate; never blocks.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::InboundFull`] if the chunk does not fit. The buffer is
+    /// then unchanged.
+    ///
+    /// # Thread safety
+    ///
+    /// Needs exclusive access (`&mut self`).
+    pub fn receive(&mut self, bytes: &[u8]) -> Result<(), CoreError> {
+        let limit = self.limits.max_inbound_bytes;
+        // Compare with the free space: adding the two lengths could overflow,
+        // and the subtraction cannot underflow (see the field invariant).
+        if bytes.len() > limit - self.inbound.len() {
+            return Err(CoreError::InboundFull {
+                limit,
+                rejected: bytes.len(),
+            });
+        }
+        self.inbound.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    /// Returns the number of buffered bytes, at most
+    /// [`Limits::max_inbound_bytes`]. Never blocks.
+    ///
+    /// # Thread safety
+    ///
+    /// Safe to call through a shared reference.
+    #[must_use]
+    pub fn buffered(&self) -> usize {
+        self.inbound.len()
+    }
+}
