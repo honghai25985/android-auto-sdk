@@ -176,7 +176,7 @@ The integrator must supply the head unit certificate and private key at run time
 - Without credentials, session start must fail with a clear error. There is no fallback.
 - Authentication must stay enabled.
 - The SDK must never log or write the key.
-- The repository, binaries and releases must contain no certificate or private key. `.gitignore` and `scripts/check-secrets.sh` reject credential files.
+- The repository, binaries and releases must contain no certificate or private key. `scripts/check-secrets.sh` rejects credential files.
 - Tests must generate a temporary certificate at run time.
 
 A phone may reject a certificate at any time, for example after an update. The project cannot prevent this.

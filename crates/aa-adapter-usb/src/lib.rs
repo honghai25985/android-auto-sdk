@@ -7,6 +7,10 @@
 //!
 //! Does not own: protocol parsing or reconnection policy.
 //!
+//! The items that are public only as test seams ([`ControlIo`], [`Bus`],
+//! [`BulkIn`], [`ChunkReader`] and [`start_accessory`]) are exempt from
+//! semantic versioning.
+//!
 //! Dependencies: `aa-platform` and `nusb`.
 //!
 //! Constraints: blocking calls; no async runtime; no `unsafe`.

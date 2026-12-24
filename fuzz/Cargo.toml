@@ -8,6 +8,10 @@
 #              fuzz/Cargo.lock is committed.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
 
+# Its own workspace root, so that cargo does not pick up the manifest of a
+# parent directory, such as the main checkout of a git worktree.
+[workspace]
+
 [package]
 name = "aa-fuzz"
 version = "0.0.0"

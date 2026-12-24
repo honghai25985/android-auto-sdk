@@ -22,9 +22,7 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|input: (u16, Vec<Vec<u8>>)| {
     let (limit, chunks) = input;
     let limit = usize::from(limit);
-    let mut engine = Engine::new(Limits {
-        max_inbound_bytes: limit,
-    });
+    let mut engine = Engine::new(Limits::default().with_max_inbound_bytes(limit));
 
     for chunk in chunks {
         let before = engine.buffered();

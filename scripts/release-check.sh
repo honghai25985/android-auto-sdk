@@ -47,5 +47,8 @@ tag="${tag%%$'\n'*}"
 if [[ -z "${tag}" ]]; then
   echo "semver check skipped: no tag"
 else
+  # A baseline copy left by an earlier run makes the package name ambiguous if
+  # target/ is not ignored.
+  rm -rf target/semver-checks
   cargo semver-checks --workspace --baseline-rev "${tag}"
 fi

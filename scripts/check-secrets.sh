@@ -23,7 +23,8 @@ root="$(git rev-parse --show-toplevel)"
 cd "${root}"
 
 names="$(git ls-files -- ':(icase)*.pem' ':(icase)*.key' ':(icase)*.crt' \
-  ':(icase)*.p12' ':(icase)*.pk8')"
+  ':(icase)*.p12' ':(icase)*.pk8' ':(icase)*.der' ':(icase)*.cer' \
+  ':(icase)*.pfx' ':(icase)*.jks')"
 findings="${names}"
 
 for scan in --cached --no-cached; do

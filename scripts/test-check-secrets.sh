@@ -77,6 +77,13 @@ git add -f A.PEM
 expect fail "tracked A.PEM"
 git rm -q -f A.PEM
 
+for name in a.der a.cer a.pfx a.jks A.DER; do
+  echo dummy >"${name}"
+  git add -f "${name}"
+  expect fail "tracked ${name}"
+  git rm -q -f "${name}"
+done
+
 expect pass "clean again"
 
 echo "test-check-secrets: PASS"

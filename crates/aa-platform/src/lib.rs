@@ -55,6 +55,9 @@ pub trait TransportReader: Send {
     ///
     /// # Errors
     ///
+    /// After any error other than [`TransportError::Timeout`] the transport is
+    /// finished; drop both halves.
+    ///
     /// - [`TransportError::Timeout`]: nothing arrived in time, or `timeout` is
     ///   zero. The link stays usable.
     /// - [`TransportError::Closed`]: the link ended.

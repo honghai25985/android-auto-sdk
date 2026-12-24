@@ -16,9 +16,7 @@ use aa_core::{CoreError, Engine, Limits};
 /// Verifies: Q-01
 #[test]
 fn inbound_buffer_is_bounded_and_all_or_nothing() {
-    let mut engine = Engine::new(Limits {
-        max_inbound_bytes: 4,
-    });
+    let mut engine = Engine::new(Limits::default().with_max_inbound_bytes(4));
 
     assert_eq!(engine.receive(&[1, 2, 3]), Ok(()));
     assert_eq!(engine.buffered(), 3);
@@ -47,4 +45,18 @@ fn default_limit_is_one_mebibyte() {
     let mut engine = Engine::new(Limits::default());
     assert_eq!(engine.receive(&vec![0; limit]), Ok(()));
     assert!(engine.receive(&[0]).is_err());
+}
+
+/// The builder method sets the limit that the engine enforces; the last call
+/// wins.
+///
+/// Test case: TC-061
+/// Verifies: Q-01
+#[test]
+fn builder_sets_the_inbound_limit() {
+    let limits = Limits::default()
+        .with_max_inbound_bytes(9)
+        .with_max_inbound_bytes(0);
+    assert_eq!(limits.max_inbound_bytes, 0);
+    assert!(Engine::new(limits).receive(&[1]).is_err());
 }

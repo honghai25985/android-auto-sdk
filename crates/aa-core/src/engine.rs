@@ -20,7 +20,11 @@ const DEFAULT_MAX_INBOUND_BYTES: usize = 1024 * 1024;
 /// Resource bounds of an [`Engine`].
 ///
 /// Plain data: owns nothing, `Copy`, `Send` and `Sync`.
+///
+/// Build it from [`Limits::default`] and the `with_*` methods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Later bounds add fields; that must not be a breaking change.
+#[non_exhaustive]
 pub struct Limits {
     /// Most inbound bytes the engine holds at once, in bytes. Any value is
     /// valid; `0` rejects every non-empty chunk. Default: 1 MiB.
@@ -33,6 +37,27 @@ impl Default for Limits {
         Self {
             max_inbound_bytes: DEFAULT_MAX_INBOUND_BYTES,
         }
+    }
+}
+
+impl Limits {
+    /// Returns these limits with [`max_inbound_bytes`](Self::max_inbound_bytes)
+    /// set to `bytes`; any value is valid. Never blocks; safe on any thread.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use aa_core::Limits;
+    ///
+    /// let limits = Limits::default().with_max_inbound_bytes(4);
+    /// assert_eq!(limits.max_inbound_bytes, 4);
+    /// ```
+    ///
+    /// Satisfies: Q-01
+    #[must_use]
+    pub fn with_max_inbound_bytes(mut self, bytes: usize) -> Self {
+        self.max_inbound_bytes = bytes;
+        self
     }
 }
 
@@ -91,9 +116,7 @@ impl std::error::Error for CoreError {}
 /// ```
 /// use aa_core::{CoreError, Engine, Limits};
 ///
-/// let mut engine = Engine::new(Limits {
-///     max_inbound_bytes: 4,
-/// });
+/// let mut engine = Engine::new(Limits::default().with_max_inbound_bytes(4));
 /// engine.receive(&[1, 2, 3])?;
 ///
 /// // Two more bytes do not fit, so neither is kept.

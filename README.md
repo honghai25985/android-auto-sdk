@@ -40,6 +40,8 @@ The repository is a git checkout. The credential check reads tracked files throu
 
 2. Exit status 0 means that all gates pass. On failure, fix the first reported error and run the script again.
 
+The repository has no `.gitignore`. If you contribute, keep `target/`, private keys and certificates out of your commits.
+
 For the slower checks of a milestone or release, see [Release checks](docs/verification.md#release-checks).
 
 ## License

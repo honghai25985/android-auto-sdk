@@ -72,7 +72,7 @@ Exit status 0 means that all checks pass. The script stops at the first failure.
 2. All tests under AddressSanitizer, which includes leak detection (Q-03).
 3. The fuzz target for 60 seconds.
 4. A list of every dependency with its license (Q-05).
-5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. No tag exists yet, so there is no baseline until the `v0.1.0` tag.
+5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline.
 
 ## Verification methods
 
