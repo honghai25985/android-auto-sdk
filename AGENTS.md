@@ -21,7 +21,6 @@
 - Never commit or ship certificates or private keys; the integrator supplies them at run time.
 - Protocol sources: public AOA documentation and GPL-3.0 projects. Record the source of each protocol fact and mark unverified ones.
 - Review third-party licenses before reuse; keep copyright notices and required attribution.
-- Do not copy documents or code comments from other open-source projects; write them in your own words and cite the source.
 - Make focused changes; preserve public APIs and existing conventions.
 - Use English, concise documentation and Mermaid for architecture diagrams.
 - rustdoc on every file, function, type and constant, public and internal; warnings are errors.
