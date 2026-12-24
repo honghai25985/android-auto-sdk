@@ -29,6 +29,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aa-fake-phone"
+version = "0.2.0"
+dependencies = [
+ "aa-core",
+ "aa-tls",
+ "rcgen",
+ "rustls",
+]
+
+[[package]]
 name = "aa-platform"
 version = "0.2.0"
 
