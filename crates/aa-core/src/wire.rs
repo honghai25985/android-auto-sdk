@@ -198,11 +198,11 @@ impl FrameDecoder {
 /// # Examples
 ///
 /// ```
-/// use aa_core::wire::{Frame, encode_frame};
+/// use aa_core::wire::{FLAG_FIRST, FLAG_LAST, Frame, encode_frame};
 ///
 /// let frame = Frame {
 ///     channel: 3,
-///     flags: 0x03,
+///     flags: FLAG_FIRST | FLAG_LAST,
 ///     total_len: None,
 ///     payload: vec![0xAA],
 /// };
@@ -256,11 +256,11 @@ pub struct Fragment<'a> {
 /// # Examples
 ///
 /// ```
-/// use aa_core::wire::{MAX_FRAME_PAYLOAD, fragments};
+/// use aa_core::wire::{FLAG_FIRST, FLAG_LAST, MAX_FRAME_PAYLOAD, fragments};
 ///
 /// let message = vec![0; MAX_FRAME_PAYLOAD + 1];
 /// let flags: Vec<u8> = fragments(&message).map(|f| f.flags).collect();
-/// assert_eq!(flags, [0x01, 0x02]);
+/// assert_eq!(flags, [FLAG_FIRST, FLAG_LAST]);
 /// ```
 ///
 /// Satisfies: F-03, DS-08
@@ -320,12 +320,12 @@ struct Partial {
 /// # Examples
 ///
 /// ```
-/// use aa_core::wire::{Assembler, Frame};
+/// use aa_core::wire::{Assembler, FLAG_FIRST, FLAG_LAST, Frame};
 ///
 /// let mut assembler = Assembler::new(64);
 /// let frame = Frame {
 ///     channel: 0,
-///     flags: 0x03,
+///     flags: FLAG_FIRST | FLAG_LAST,
 ///     total_len: None,
 ///     payload: vec![0, 1, 9],
 /// };
