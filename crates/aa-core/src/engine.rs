@@ -1,7 +1,7 @@
 //! Engine skeleton: accepts inbound bytes into a bounded buffer.
 //!
-//! Responsibilities: the limit on buffered input and the error for a full
-//! buffer.
+//! Responsibilities: the limit on buffered input and [`CoreError`], which also
+//! holds the errors of the frame codec.
 //!
 //! Does not own: I/O, the transport, time or parsing. Parsing and time input
 //! arrive in M2.
@@ -65,16 +65,34 @@ impl Limits {
 ///
 /// Plain data: owns nothing, `Copy`, `Send` and `Sync`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Parsing adds variants in M2; callers must already handle unknown ones so
+// Further parsing adds variants; callers must already handle unknown ones so
 // that this is not a breaking change.
 #[non_exhaustive]
 pub enum CoreError {
     /// A chunk did not fit in the inbound buffer and none of it was kept.
     InboundFull {
-        /// Configured [`Limits::max_inbound_bytes`], in bytes.
+        /// Limit of the buffer that rejected the chunk, in bytes.
         limit: usize,
         /// Length of the rejected chunk, in bytes.
         rejected: usize,
+    },
+    /// A frame header announced a frame that can never fit in the buffer.
+    FrameTooLarge {
+        /// Length of the whole frame, header included, in bytes.
+        len: usize,
+        /// Configured buffer limit, in bytes.
+        limit: usize,
+    },
+    /// A frame to send has a payload over
+    /// [`MAX_FRAME_PAYLOAD`](crate::wire::MAX_FRAME_PAYLOAD).
+    PayloadTooLong {
+        /// Length of the payload, in bytes.
+        len: usize,
+    },
+    /// Frame flags are unknown or do not fit the rest of the frame.
+    BadFlags {
+        /// The flag byte.
+        flags: u8,
     },
 }
 
@@ -91,6 +109,13 @@ impl fmt::Display for CoreError {
                 f,
                 "inbound buffer full: {rejected} bytes rejected, limit {limit} bytes"
             ),
+            Self::FrameTooLarge { len, limit } => {
+                write!(f, "frame of {len} bytes over the limit of {limit} bytes")
+            }
+            Self::PayloadTooLong { len } => {
+                write!(f, "frame payload of {len} bytes is too long to send")
+            }
+            Self::BadFlags { flags } => write!(f, "invalid frame flags {flags:#04x}"),
         }
     }
 }

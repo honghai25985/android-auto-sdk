@@ -2,7 +2,7 @@
 //!
 //! Responsibilities: protocol logic that is independent of OS, `SoC`,
 //! transport and GUI. So far: an [`Engine`] that buffers inbound bytes within
-//! [`Limits`]; it does not parse them yet.
+//! [`Limits`] and does not parse them yet, and the frame codec in [`wire`].
 //!
 //! Does not own: I/O, transports, decoding, rendering or hardware policy.
 //!
@@ -13,5 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod engine;
+
+pub mod wire;
 
 pub use engine::{CoreError, Engine, Limits};
