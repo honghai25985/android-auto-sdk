@@ -70,7 +70,7 @@ Exit status 0 means that all checks pass. The script stops at the first failure.
 
 1. All automated gates.
 2. All tests under AddressSanitizer, which includes leak detection (Q-03).
-3. The fuzz target for 60 seconds.
+3. Each fuzz target (`engine_receive` and `wire_decode`) for 60 seconds.
 4. A list of every dependency with its license (Q-05).
 5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline.
 
@@ -109,12 +109,12 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | I-03 | `scripts/release-check.sh` built the workspace for x86_64 and cross-compiled it for `aarch64-unknown-linux-gnu`. A manual `file target/aarch64-unknown-linux-gnu/debug/aa-example` reported an ARM aarch64 executable; no script checks this. Nothing ran on ARM64 hardware. | pass |
 | I-04 | `scripts/check-core-deps.sh`: `aa-core` has no normal dependency, for all targets and features. | pass |
 | I-06 | `cargo +1.94 build --workspace --offline --locked` into an empty target directory, after `cargo fetch --locked`. The network stayed connected; `--offline` stops cargo from using it. | pass |
-| Q-03 | `scripts/release-check.sh`: all workspace tests, including documentation tests, passed under AddressSanitizer with leak detection on the nightly toolchain, and a 60 s fuzz run of `engine_receive` found no error. Scope: AddressSanitizer finds memory errors and leaks, not every kind of undefined behavior. No other sanitizer and no Miri ran, the standard library was not instrumented, and no test used a USB device. The workspace forbids `unsafe` code; dependencies contain some. | pass |
+| Q-03 | `scripts/release-check.sh`: all workspace tests, including documentation tests, passed under AddressSanitizer with leak detection on the nightly toolchain, and 60 s fuzz runs of `engine_receive` and `wire_decode` found no error. Scope: AddressSanitizer finds memory errors and leaks, not every kind of undefined behavior. No other sanitizer and no Miri ran, the standard library was not instrumented, and no test used a USB device. The workspace forbids `unsafe` code; dependencies contain some. | pass |
 | Q-05 | `scripts/release-check.sh`: `cargo deny check licenses sources` passed and `cargo deny list` listed the license of every dependency, for the workspace and `fuzz/`. | pass |
 | D-01 | Review of the headers of all Rust, shell and TOML files: each states identity, purpose, responsibilities, what it does not own, dependencies (or none) and, where relevant, constraints. Not covered: Markdown documents, `LICENSE` and generated files. | pass |
-| D-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/` passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz target and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
+| D-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/`, with both targets, passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
 | D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. No other crate has protocol facts. | pass |
-| D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz target, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
+| D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | R-01 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
 
 ## Manual test cases
