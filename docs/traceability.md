@@ -160,6 +160,6 @@ to tags in code or to the documents it reads.
 | <a id="tc-102"></a>[TC-102](../crates/aa-tls/tests/client.rs#L159) | [F-05](requirements.md#f-05) | [`aa_tls::client::missing_credentials_are_errors`](../crates/aa-tls/tests/client.rs#L159) |
 | <a id="tc-103"></a>[TC-103](../crates/aa-tls/tests/client.rs#L173) | [Q-01](requirements.md#q-01) | [`aa_tls::client::garbage_is_a_tls_error`](../crates/aa-tls/tests/client.rs#L173) |
 | <a id="tc-104"></a>[TC-104](../crates/aa-tls/tests/client.rs#L189) | [Q-04](requirements.md#q-04) | [`aa_tls::client::errors_hold_no_key_bytes`](../crates/aa-tls/tests/client.rs#L189) |
-| <a id="tc-105"></a>[TC-105](../crates/aa-tls/tests/client.rs#L222) | [F-05](requirements.md#f-05) | [`aa_tls::client::close_alert_is_an_error`](../crates/aa-tls/tests/client.rs#L222) |
-| <a id="tc-106"></a>[TC-106](../crates/aa-tls/tests/client.rs#L246) | [F-05](requirements.md#f-05) | [`aa_tls::client::large_data_arrives_complete`](../crates/aa-tls/tests/client.rs#L246) |
-| <a id="tc-107"></a>[TC-107](../crates/aa-tls/tests/client.rs#L269) | [Q-04](requirements.md#q-04) | [`aa_tls::client::damaged_pem_is_refused_with_fixed_text`](../crates/aa-tls/tests/client.rs#L269) |
+| <a id="tc-105"></a>[TC-105](../crates/aa-tls/tests/client.rs#L225) | [F-05](requirements.md#f-05) | [`aa_tls::client::close_alert_is_an_error`](../crates/aa-tls/tests/client.rs#L225) |
+| <a id="tc-106"></a>[TC-106](../crates/aa-tls/tests/client.rs#L249) | [F-05](requirements.md#f-05) | [`aa_tls::client::large_data_arrives_complete`](../crates/aa-tls/tests/client.rs#L249) |
+| <a id="tc-107"></a>[TC-107](../crates/aa-tls/tests/client.rs#L272) | [Q-04](requirements.md#q-04) | [`aa_tls::client::damaged_pem_is_refused_with_fixed_text`](../crates/aa-tls/tests/client.rs#L272) |
