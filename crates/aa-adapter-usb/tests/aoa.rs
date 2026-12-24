@@ -231,3 +231,48 @@ fn stall_after_the_version_request_is_a_transport_error() {
     );
     assert_eq!(device.calls.into_inner().len(), 2);
 }
+
+/// A phone that leaves the bus during the start request can show up as a
+/// disconnect, a timeout or a bus fault. All count as success there, and as a
+/// failure before it. A refusal of the start request stays an error.
+///
+/// Test case: TC-056
+/// Verifies: F-01
+#[test]
+fn disconnect_on_the_start_request_is_accepted() {
+    let run = |request, error| {
+        let device = Mock {
+            fail: Some((request, 0, error)),
+            ..Mock::new(Some(&[2, 0]))
+        };
+        start_accessory(&device, &AccessoryIdentity::default())
+    };
+    let lost: [fn() -> TransportError; 3] = [
+        || TransportError::Closed,
+        || TransportError::Timeout,
+        || TransportError::Io(io::ErrorKind::Other.into()),
+    ];
+    for error in lost {
+        let result = run(53, error);
+        assert!(matches!(result, Ok(2)), "{:?}: {result:?}", error());
+        for request in [51, 52] {
+            let result = run(request, error);
+            assert!(
+                matches!(result, Err(AoaError::Transport(_))),
+                "request {request}: {result:?}"
+            );
+        }
+    }
+
+    let result = run(53, stall);
+    assert!(
+        matches!(&result, Err(AoaError::Transport(TransportError::Io(cause)))
+            if cause.kind() == io::ErrorKind::Unsupported),
+        "{result:?}"
+    );
+    let result = run(53, || TransportError::PermissionDenied);
+    assert!(
+        matches!(result, Err(AoaError::PermissionDenied)),
+        "{result:?}"
+    );
+}

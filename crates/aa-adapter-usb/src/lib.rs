@@ -1,17 +1,22 @@
 //! `aa-adapter-usb`: the USB adapter for Android Auto.
 //!
-//! Responsibilities: Android Open Accessory (AOA) negotiation, which asks a
-//! phone to enter accessory mode.
+//! Responsibilities: finding the phone, Android Open Accessory (AOA)
+//! negotiation, which asks it to enter accessory mode, and the transport
+//! interface of `aa-platform` over USB bulk transfers. [`open_accessory`] does
+//! all of this.
 //!
-//! Does not own: device discovery or bulk transfer (neither exists yet),
-//! protocol parsing or reconnection policy.
+//! Does not own: protocol parsing or reconnection policy.
 //!
-//! Dependencies: `aa-platform` and the standard library.
+//! Dependencies: `aa-platform` and `nusb`.
 //!
 //! Constraints: blocking calls; no async runtime; no `unsafe`.
 
 #![forbid(unsafe_code)]
 
 mod aoa;
+mod bulk;
+mod device;
 
 pub use aoa::{AccessoryIdentity, AoaError, ControlIo, start_accessory};
+pub use bulk::{BulkIn, ChunkReader};
+pub use device::{Bus, NusbBus, ParseUsbIdError, UsbId, is_accessory, open_accessory};

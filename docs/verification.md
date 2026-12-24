@@ -66,9 +66,9 @@ This table states how each requirement must be checked. It is a plan, not a resu
 
 The Q-01 status covers only the buffered input length. It does not cover identifier, type or state checks.
 
-The F-02 status covers TCP over loopback only. It does not cover USB bulk transfer or a real phone.
+The F-02 status covers TCP over loopback, and the byte stream logic for received USB bulk data against a mock. It does not cover writing over USB, real USB transfers or a real phone.
 
-The F-01 status covers the AOA setup requests against a mock only. It does not cover device discovery, reconnection in accessory mode or a real phone.
+The F-01 status covers the AOA setup requests and the discovery and reconnection logic against mocks only. It does not cover access to real USB devices or a real phone.
 
 ## Evidence
 
@@ -93,3 +93,4 @@ Finished milestones: none
 
 - [Requirements](requirements.md)
 - [Architecture](architecture.md)
+- [USB setup](usb-setup.md)

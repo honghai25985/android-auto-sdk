@@ -2,7 +2,7 @@
 
 A portable software development kit (SDK), written in Rust, for the head-unit side of Android Auto projection. A head unit is the in-car device that shows the phone's projected screen. It is for developers who want to add a projection session to their platform through adapters.
 
-**Status:** early development. The workspace and quality gates exist. The SDK cannot connect to a phone yet.
+**Status:** early development. The SDK cannot run a projection session yet. It contains code that switches a phone to accessory mode over USB, but that code has not been tested with a phone.
 
 > [!IMPORTANT]
 > - This project is **unofficial and uncertified**. It is not affiliated with or endorsed by Google.
@@ -47,4 +47,5 @@ Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Verification](docs/verification.md)
+- [USB setup](docs/usb-setup.md): USB access rights and the accessory mode check on Linux
 - [Traceability](docs/traceability.md): generated matrix of requirements, design, code and tests

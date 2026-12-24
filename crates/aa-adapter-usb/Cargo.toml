@@ -1,6 +1,7 @@
 # Purpose:     Manifest of the USB transport adapter crate.
 # Consumer:    cargo.
-# Constraints: no USB library yet; negotiation runs over the ControlIo trait.
+# Constraints: nusb is pure Rust, so no C library is needed. Linux is the only
+#              target so far.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [package]
@@ -12,6 +13,7 @@ rust-version.workspace = true
 
 [dependencies]
 aa-platform = { path = "../aa-platform" }
+nusb = "0.2"
 
 [lints]
 workspace = true

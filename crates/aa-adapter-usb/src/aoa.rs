@@ -36,8 +36,8 @@ const MAX_STRING_LEN: usize = 256;
 /// Vendor control requests to one USB device.
 ///
 /// In every method, `request` is the `bRequest` and `index` the `wIndex` field
-/// of the USB setup packet. Every request is of vendor type, has the device as recipient and has value
-/// 0.
+/// of the USB setup packet. Every request is of vendor type, has the device as
+/// recipient and has value 0.
 ///
 /// # Blocking and cancellation
 ///
@@ -134,11 +134,6 @@ impl Default for AccessoryIdentity<'_> {
 ///
 /// Owns its [`TransportError`], if any.
 ///
-/// Nothing returns [`AoaError::NoDevice`] or
-/// [`AoaError::ReenumerationTimeout`] yet, because device discovery does not
-/// exist. For the same reason [`AoaError::PermissionDenied`] comes only from a
-/// denied control request, not from opening a device.
-///
 /// # Thread safety
 ///
 /// `Send` and `Sync`.
@@ -153,7 +148,7 @@ impl Default for AccessoryIdentity<'_> {
 ///
 /// Satisfies: F-01, DS-04
 #[derive(Debug)]
-// Discovery may need new reasons; callers must already handle unknown ones.
+// Later versions may need new reasons; callers must already handle unknown ones.
 #[non_exhaustive]
 pub enum AoaError {
     /// The device does not speak AOA.
@@ -168,7 +163,7 @@ pub enum AoaError {
         /// AOA string index of the field, 0 to 5.
         index: u16,
     },
-    /// A request failed.
+    /// The USB system, the device or a request failed.
     Transport(TransportError),
     /// No suitable USB device is connected.
     NoDevice,
@@ -192,7 +187,7 @@ impl fmt::Display for AoaError {
             Self::InvalidString { index } => {
                 write!(f, "identification string {index} is too long or has a NUL")
             }
-            Self::Transport(error) => write!(f, "accessory request failed: {error}"),
+            Self::Transport(error) => write!(f, "USB operation failed: {error}"),
             Self::NoDevice => f.write_str("no USB device found"),
             Self::ReenumerationTimeout => {
                 f.write_str("phone did not reconnect in accessory mode in time")
@@ -215,12 +210,28 @@ impl std::error::Error for AoaError {
     }
 }
 
+impl From<TransportError> for AoaError {
+    /// Keeps [`AoaError::PermissionDenied`] its own variant, whose message names
+    /// the udev rules; wraps every other reason in [`AoaError::Transport`].
+    /// Takes ownership of `error`. Never blocks.
+    fn from(error: TransportError) -> Self {
+        match error {
+            TransportError::PermissionDenied => Self::PermissionDenied,
+            other => Self::Transport(other),
+        }
+    }
+}
+
 /// Asks the device behind `io` to restart in accessory mode and returns its AOA
 /// protocol version, which is at least 1.
 ///
-/// Returns as soon as the device has accepted the start request; it does not
-/// wait for the device to reconnect. All strings are checked before the first
-/// request.
+/// Does not wait for the device to reconnect. All strings are checked before the
+/// first request.
+///
+/// The device may leave the bus during the start request, which can show up as
+/// a disconnect, a timeout or an I/O error. These count as success, so success
+/// does not prove that the device restarts: wait for it with a time limit, as
+/// [`open_accessory`](crate::open_accessory) does.
 ///
 /// # Blocking and cancellation
 ///
@@ -238,7 +249,8 @@ impl std::error::Error for AoaError {
 ///   reported version 0. No string or start request was sent.
 /// - [`AoaError::ShortReply`]: the version reply is not 2 bytes.
 /// - [`AoaError::PermissionDenied`]: the platform denied a request.
-/// - [`AoaError::Transport`]: any other request failure.
+/// - [`AoaError::Transport`]: any other failure before the start request, or a
+///   stalled start request.
 ///
 /// # Examples
 ///
@@ -273,20 +285,21 @@ pub fn start_accessory(
     let version = protocol_version(io)?;
     for (index, text) in (0..).zip(strings) {
         let data = [text.as_bytes(), b"\0"].concat();
-        io.control_out(SEND_STRING, index, &data)
-            .map_err(request_error)?;
+        io.control_out(SEND_STRING, index, &data)?;
     }
-    io.control_out(START, 0, &[]).map_err(request_error)?;
+    match io.control_out(START, 0, &[]) {
+        // A stall: the phone is still there and refused the request.
+        Err(TransportError::Io(cause)) if cause.kind() == io::ErrorKind::Unsupported => {
+            return Err(TransportError::Io(cause).into());
+        }
+        // Unverified, inferred from the restart that this request causes: the
+        // phone may leave the bus before the request completes. The host then
+        // reports a disconnect, a timeout or a bus fault. A real failure ends
+        // in the caller's wait for the phone to come back.
+        Ok(()) | Err(TransportError::Closed | TransportError::Timeout | TransportError::Io(_)) => {}
+        Err(error) => return Err(error.into()),
+    }
     Ok(version)
-}
-
-/// The [`AoaError`] of a failed control request.
-fn request_error(error: TransportError) -> AoaError {
-    match error {
-        // Its own variant, whose message names the udev rules.
-        TransportError::PermissionDenied => AoaError::PermissionDenied,
-        other => AoaError::Transport(other),
-    }
 }
 
 /// Reads the AOA protocol version of the device, which is at least 1.
@@ -294,7 +307,8 @@ fn request_error(error: TransportError) -> AoaError {
 /// # Errors
 ///
 /// [`AoaError::Unsupported`], [`AoaError::ShortReply`],
-/// [`AoaError::PermissionDenied`] or [`AoaError::Transport`], as for [`start_accessory`].
+/// [`AoaError::PermissionDenied`] or [`AoaError::Transport`], as for
+/// [`start_accessory`].
 fn protocol_version(io: &impl ControlIo) -> Result<u16, AoaError> {
     let mut reply = [0; VERSION_LEN];
     let len = io
@@ -303,7 +317,7 @@ fn protocol_version(io: &impl ControlIo) -> Result<u16, AoaError> {
             TransportError::Io(cause) if cause.kind() == io::ErrorKind::Unsupported => {
                 AoaError::Unsupported
             }
-            other => request_error(other),
+            other => other.into(),
         })?;
     if len != VERSION_LEN {
         return Err(AoaError::ShortReply { len });
