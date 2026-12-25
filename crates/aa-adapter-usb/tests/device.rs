@@ -1,7 +1,7 @@
 //! Tests of discovery and re-enumeration against a scripted bus.
 //!
 //! Responsibilities: which device is opened, when a start request is sent, the
-//! time limit and the errors.
+//! which device is reset, the time limit and the errors.
 //!
 //! Does not own: tests of `NusbBus` or a real phone.
 //!
@@ -12,7 +12,9 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use aa_adapter_usb::{AccessoryIdentity, AoaError, Bus, UsbId, is_accessory, open_accessory};
+use aa_adapter_usb::{
+    AccessoryIdentity, AoaError, Bus, UsbId, is_accessory, open_accessory, recover_accessory,
+};
 use aa_platform::{Transport, TransportError, TransportReader, TransportWriter};
 
 /// The phone the user names. Test value.
@@ -44,6 +46,8 @@ enum Call {
     Start(UsbId),
     /// The device was opened.
     Open(UsbId),
+    /// The device was reset.
+    Reset(UsbId),
 }
 
 /// A bus whose device list follows a script.
@@ -102,6 +106,16 @@ impl Bus for FakeBus {
     fn start(&self, id: UsbId, _: &AccessoryIdentity<'_>) -> Result<(), AoaError> {
         self.calls.borrow_mut().push(Call::Start(id));
         self.start_error.map_or(Ok(()), |error| Err(error().into()))
+    }
+
+    /// Records the call.
+    ///
+    /// # Errors
+    ///
+    /// None.
+    fn reset(&self, id: UsbId) -> Result<(), AoaError> {
+        self.calls.borrow_mut().push(Call::Reset(id));
+        Ok(())
     }
 
     /// Records the call and returns a [`DeadLink`].
@@ -301,4 +315,37 @@ fn usb_id_text() {
     ] {
         assert!(bad.parse::<UsbId>().is_err(), "{bad:?}");
     }
+}
+
+/// After a restart of the application, or a reset, the accessory can be listed
+/// before it can be opened, so opening it is tried again.
+///
+/// Test case: TC-157
+/// Verifies: F-07
+#[test]
+fn listed_accessory_not_ready_is_retried() {
+    let bus = FakeBus {
+        denied_opens: Cell::new(1),
+        ..FakeBus::new(vec![vec![ACCESSORY]])
+    };
+    bus.connect(TIMEOUT).unwrap();
+    assert_eq!(
+        bus.calls.into_inner(),
+        [Call::Open(ACCESSORY), Call::Open(ACCESSORY)]
+    );
+}
+
+/// Recovery resets an accessory and no other device.
+///
+/// Test case: TC-158
+/// Verifies: F-07
+#[test]
+fn recovery_resets_only_an_accessory() {
+    let bus = FakeBus::new(vec![vec![PHONE, ACCESSORY]]);
+    recover_accessory(&bus).unwrap();
+    assert_eq!(bus.calls.into_inner(), [Call::Reset(ACCESSORY)]);
+
+    let none = FakeBus::new(vec![vec![PHONE]]);
+    recover_accessory(&none).unwrap();
+    assert_eq!(none.calls.into_inner(), []);
 }

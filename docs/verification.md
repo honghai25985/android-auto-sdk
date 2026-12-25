@@ -72,7 +72,7 @@ Exit status 0 means that all checks pass. The script stops at the first failure.
 2. All tests under AddressSanitizer, which includes leak detection (Q-03).
 3. Each fuzz target (`engine_receive` and `wire_decode`) for 60 seconds.
 4. A list of every dependency with its license (Q-05).
-5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline. `aa-tls` and `aa-fake-phone` are excluded until a release tag holds them.
+5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline. `aa-tls`, `aa-fake-phone` and `aa-runtime` are excluded until a release tag holds them.
 
 ## Verification methods
 
@@ -96,7 +96,7 @@ The F-03 status covers framing, fragmentation and reassembly against hand-writte
 
 The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. A whole session, from the version request to the goodbye, also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. I-05 covers only that fake phone, not session replay. None of this covers a real phone.
 
-The F-06 status covers that the discovery response lists only registered services. It does not cover a real service. The F-07 status covers the setup timeout, ping and goodbye against passed-in times. It does not cover disconnection or reconnection.
+The F-06 status covers that the discovery response lists only registered services. It does not cover a real service. The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link. None of this covers a real transport or phone.
 
 The Q-04 status covers only that credential errors of `aa-tls` hold no key text and that a printed event of the core holds no message bytes. It does not cover any logging of audio, video or personal data beyond that.
 
@@ -111,7 +111,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | ID | Evidence | Result |
 |---|---|---|
 | I-01 | Review: the SDK is a Rust API only, with no C or C++ API, and its crates have version 0.2.0. `scripts/release-check.sh` compares the API with the latest release tag. | pass |
-| I-02 | Review of the public items of `aa-core`, `aa-platform`, `aa-adapter-tcp` and `aa-adapter-usb`: ownership, thread safety, blocking and cancellation are stated or follow from the type. The API has no callbacks; `aa-core` reports owned events that the caller polls. | pass |
+| I-02 | Review of the public items of `aa-core`, `aa-platform`, `aa-adapter-tcp`, `aa-adapter-usb` and `aa-runtime`: ownership, thread safety, blocking and cancellation are stated or follow from the type. `aa-core` reports owned events that the caller polls. The callbacks are the methods of the `Host` trait of `aa-runtime`, which `run` calls on its own thread. | pass |
 | I-03 | `scripts/release-check.sh` built the workspace for x86_64 and cross-compiled it for `aarch64-unknown-linux-gnu`. A manual `file target/aarch64-unknown-linux-gnu/debug/aa-example` reported an ARM aarch64 executable; no script checks this. Nothing ran on ARM64 hardware. | pass |
 | I-04 | `scripts/check-core-deps.sh`: the normal dependencies of `aa-core`, for all targets and features, are `prost` and the crates it needs. None is an OS, board, multimedia or GUI crate. | pass |
 | I-06 | `cargo +1.94 build --workspace --offline --locked` into an empty target directory, after `cargo fetch --locked`. The network stayed connected; `--offline` stops cargo from using it. | pass |

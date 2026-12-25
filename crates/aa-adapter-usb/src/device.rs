@@ -222,23 +222,35 @@ pub trait Bus {
     /// [`AoaError::NoDevice`] if there is no such device; otherwise see the
     /// trait.
     fn open(&self, id: UsbId) -> Result<Transport, AoaError>;
+
+    /// Resets the first device with this ID, so that it starts its USB
+    /// connection again. Sends no vendor request. Links to the device become
+    /// unusable.
+    ///
+    /// Blocks for a bounded time; there is no cancellation.
+    ///
+    /// # Errors
+    ///
+    /// [`AoaError::NoDevice`] if there is no such device; otherwise see the
+    /// trait.
+    fn reset(&self, id: UsbId) -> Result<(), AoaError>;
 }
 
 /// Connects to `phone` as an accessory and returns the data link, which the
 /// caller owns.
 ///
-/// If a device is already in accessory mode, it is opened and nothing else is
-/// sent. Otherwise `phone` is asked to switch, and `timeout` limits the wait
-/// until it has come back and could be opened. No other device receives a vendor
-/// request.
+/// If a device is already in accessory mode, it is opened and no request is
+/// sent. Otherwise `phone` is asked to switch. In both cases `timeout` limits
+/// the wait until the accessory could be opened. No other device receives a
+/// vendor request.
 ///
 /// Accessory mode hides the original ID of a phone, so with several phones the
 /// wrong one may be opened. Connect one phone at a time.
 ///
 /// Dropping both halves of the link releases the phone. If a read has timed
 /// out, its transfer is still pending and is cancelled in the background, so
-/// the release can finish after the drop. Opening the phone again at once may
-/// then fail because it is busy.
+/// the release can finish after the drop. Opening the phone again at once is
+/// then tried until it is no longer busy.
 ///
 /// # Blocking and cancellation
 ///
@@ -252,10 +264,11 @@ pub trait Bus {
 /// # Errors
 ///
 /// - [`AoaError::NoDevice`]: neither `phone` nor an accessory is connected.
-/// - [`AoaError::ReenumerationTimeout`]: no accessory appeared in time.
+/// - [`AoaError::ReenumerationTimeout`]: no accessory appeared in time, or
+///   `timeout` passed before one could be tried.
 /// - [`AoaError::PermissionDenied`]: the platform denied access; the message
 ///   names the udev rules.
-/// - Any other error of [`Bus`]. If the accessory appeared but could not be
+/// - Any other error of [`Bus`]. If there was an accessory that could not be
 ///   opened in time, this is the error of the last attempt.
 ///
 /// # Examples
@@ -279,13 +292,12 @@ pub fn open_accessory(
     timeout: Duration,
 ) -> Result<Transport, AoaError> {
     let devices = bus.devices()?;
-    if let Some(accessory) = find_accessory(&devices) {
-        return bus.open(accessory);
+    if find_accessory(&devices).is_none() {
+        if !devices.contains(&phone) {
+            return Err(AoaError::NoDevice);
+        }
+        bus.start(phone, identity)?;
     }
-    if !devices.contains(&phone) {
-        return Err(AoaError::NoDevice);
-    }
-    bus.start(phone, identity)?;
 
     let start = Instant::now();
     let mut failure = AoaError::ReenumerationTimeout;
@@ -303,6 +315,41 @@ pub fn open_accessory(
             return Err(failure);
         };
         thread::sleep(left.min(POLL_INTERVAL));
+    }
+}
+
+/// Resets the phone that is in accessory mode, if there is one, to clear a
+/// link whose session failed. Call it between dropping the old link and
+/// [`open_accessory`].
+///
+/// Input that was already on the way can still arrive on the new link.
+///
+/// # Blocking and cancellation
+///
+/// Blocks for the calls to `bus`; there is no cancellation.
+///
+/// # Thread safety
+///
+/// Keeps no state. Do not use one phone from two threads.
+///
+/// # Errors
+///
+/// Those of [`Bus::devices`] and [`Bus::reset`].
+///
+/// # Examples
+///
+/// ```no_run
+/// use aa_adapter_usb::{NusbBus, recover_accessory};
+///
+/// recover_accessory(&NusbBus)?;
+/// # Ok::<(), aa_adapter_usb::AoaError>(())
+/// ```
+///
+/// Satisfies: F-07, DS-04
+pub fn recover_accessory(bus: &impl Bus) -> Result<(), AoaError> {
+    match find_accessory(&bus.devices()?) {
+        Some(accessory) => bus.reset(accessory),
+        None => Ok(()),
     }
 }
 
@@ -375,6 +422,19 @@ impl Bus for NusbBus {
             .wait()
             .map_err(platform_error)?;
         open_endpoints(&interface).map_err(platform_error)
+    }
+
+    /// See [`Bus::reset`].
+    ///
+    /// # Errors
+    ///
+    /// As specified by the trait.
+    ///
+    /// Satisfies: F-07, DS-04
+    fn reset(&self, id: UsbId) -> Result<(), AoaError> {
+        let device = find(id)?.open().wait().map_err(platform_error)?;
+        // Unverified: no reset was tried with a phone.
+        device.reset().wait().map_err(platform_error)
     }
 }
 

@@ -53,5 +53,6 @@ else
   # target/ is not ignored.
   rm -rf target/semver-checks
   cargo semver-checks --workspace --exclude aa-tls --exclude aa-fake-phone \
+    --exclude aa-runtime \
     --baseline-rev "${tag}"
 fi

@@ -1,0 +1,22 @@
+# Purpose:     Manifest of the default runner crate.
+# Responsibilities: package data, dependencies and lint inheritance of the
+#              runner.
+# Does not own: any transport, TLS or protocol logic.
+# Dependencies: aa-core and aa-platform.
+# Consumer:    cargo.
+# Constraints: no third-party dependency of its own.
+# Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[package]
+name = "aa-runtime"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aa-core = { path = "../aa-core" }
+aa-platform = { path = "../aa-platform" }
+
+[lints]
+workspace = true

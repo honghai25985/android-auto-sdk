@@ -46,6 +46,14 @@ name = "aa-platform"
 version = "0.2.0"
 
 [[package]]
+name = "aa-runtime"
+version = "0.2.0"
+dependencies = [
+ "aa-core",
+ "aa-platform",
+]
+
+[[package]]
 name = "aa-tls"
 version = "0.2.0"
 dependencies = [
