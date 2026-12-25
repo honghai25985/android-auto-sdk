@@ -16,7 +16,6 @@
 
 /// Answer to the phone's service discovery request.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct ServiceDiscoveryResponse {
     /// The services the phone may open.
     #[prost(message, repeated, tag = "1")]
@@ -55,7 +54,6 @@ pub(crate) struct ServiceDiscoveryResponse {
 
 /// One advertised service. Its descriptor fields arrive with the services.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct ServiceEntry {
     /// Service ID, also the channel it is opened on.
     #[prost(int32, required, tag = "1")]

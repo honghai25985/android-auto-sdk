@@ -1,12 +1,15 @@
-//! The session state machine: version, TLS handshake and authentication.
+//! The session state machine: version, TLS handshake, authentication and
+//! service discovery.
 //!
-//! Responsibilities: the order of the first session steps, the queues of
-//! frames to send and events to report, and their limits.
+//! Responsibilities: the order of the session steps, the events to report and
+//! their limit.
 //!
-//! Does not own: I/O, the transport, time, cryptography (see [`Tls`]) or the
-//! services of a session. Time and timeouts are not handled yet.
+//! Does not own: I/O, the transport, reading a clock, cryptography (see
+//! [`Tls`]), the send queue (`transmit`), the deadlines (`liveness`) or the
+//! services themselves.
 //!
-//! Dependencies: the `wire`, `tls`, `limits` and `error` modules.
+//! Dependencies: the `wire`, `tls`, `limits`, `config`, `messages`,
+//! `transmit`, `liveness` and `error` modules.
 //!
 //! Constraints: no I/O and no operating system calls; single-threaded state.
 //!
@@ -14,12 +17,16 @@
 //! (`native/crates/livi-aa/src/session.rs` and `consts.rs`,
 //! `livi-aa-proto/proto/control.proto`) and aasdk at `046b3b3`.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
+use std::time::Instant;
 
-use crate::wire::{
-    Assembler, FLAG_ENCRYPTED, Frame, FrameDecoder, Message, encode_frame, fragments,
-};
-use crate::{CoreError, Limits, Tls, TlsError};
+use prost::Message as _;
+
+use crate::liveness::Liveness;
+use crate::messages::{ServiceDiscoveryResponse, ServiceEntry};
+use crate::transmit::SendQueue;
+use crate::wire::{Assembler, FLAG_ENCRYPTED, Frame, FrameDecoder, Message};
+use crate::{CoreError, HeadUnit, Limits, Tls, TlsError};
 
 /// Channel of the session's own messages (LIVI, aasdk; unverified).
 const CONTROL_CHANNEL: u8 = 0;
@@ -31,6 +38,10 @@ const VERSION_RESPONSE: u16 = 2;
 const TLS_HANDSHAKE: u16 = 3;
 /// Message ID of authentication complete (LIVI; unverified).
 const AUTH_COMPLETE: u16 = 4;
+/// Message ID of the service discovery request (LIVI; unverified).
+const DISCOVERY_REQUEST: u16 = 5;
+/// Message ID of the service discovery response (LIVI; unverified).
+const DISCOVERY_RESPONSE: u16 = 6;
 /// Protocol version the SDK asks for (LIVI; unverified).
 const VERSION_MAJOR: u16 = 6;
 /// Minor part of the requested version (LIVI; unverified).
@@ -56,6 +67,8 @@ pub enum Event {
     },
     /// The TLS handshake ended and authentication complete was queued.
     Authenticated,
+    /// The phone asked for the services and the answer was queued.
+    ServicesAdvertised,
     /// A message that the engine does not handle yet was ignored.
     Unhandled {
         /// Channel it arrived on.
@@ -96,25 +109,32 @@ pub enum CloseReason {
     /// Events or frames to send passed their limit, because the caller did
     /// not poll them.
     Overflow,
+    /// The phone did not act in time.
+    Timeout,
 }
 
 /// Where the session is.
-// State machine: four states decide which message is valid.
+// State machine: the states decide which message is valid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     /// Waiting for the version response.
     Version,
     /// Exchanging TLS handshake messages.
     Handshake,
-    /// Authentication complete was sent; messages are encrypted.
-    Authenticated,
+    /// Authentication complete was sent; messages are encrypted and the phone
+    /// has to ask for the services.
+    Discovery,
+    /// The services are advertised.
+    Running,
     /// Ended; input is ignored.
     Closed,
 }
 
 /// The protocol core: a state machine that performs no I/O.
 ///
-/// Make one engine per connection. Move the bytes of
+/// Make one engine per connection. Pass the current time into
+/// [`receive`](Self::receive) and [`tick`](Self::tick), and call `tick` no
+/// later than [`next_deadline`](Self::next_deadline). Move the bytes of
 /// [`poll_transmit`](Self::poll_transmit) to the phone and the phone's bytes
 /// into [`receive`](Self::receive), and drain
 /// [`poll_event`](Self::poll_event) after each call.
@@ -130,7 +150,9 @@ enum State {
 /// # Examples
 ///
 /// ```
-/// use aa_core::{Engine, Limits, Tls, TlsError};
+/// use std::time::Instant;
+///
+/// use aa_core::{Engine, HeadUnit, Limits, Tls, TlsError};
 ///
 /// struct NoTls;
 /// impl Tls for NoTls {
@@ -146,7 +168,8 @@ enum State {
 ///     }
 /// }
 ///
-/// let mut engine = Engine::new(Limits::default(), Box::new(NoTls));
+/// let tls = Box::new(NoTls);
+/// let mut engine = Engine::new(Limits::default(), HeadUnit::default(), tls, Instant::now());
 /// // The first frame to send is the version request.
 /// assert!(engine.poll_transmit().is_some());
 /// assert_eq!(engine.poll_event(), None);
@@ -165,36 +188,40 @@ pub struct Engine {
     /// Joins frames into messages.
     assembler: Assembler,
     /// Encoded frames that wait to be sent.
-    transmit: VecDeque<Vec<u8>>,
-    /// Sum of the lengths in `transmit`.
-    transmit_bytes: usize,
+    transmit: SendQueue,
+    /// What to tell the phone about the head unit.
+    head_unit: HeadUnit,
+    /// The deadlines.
+    liveness: Liveness,
     /// Events that wait to be polled.
     events: VecDeque<Event>,
 }
 
 impl Engine {
-    /// Creates an engine for a new connection and queues the version request.
-    /// `tls` must be a new connection. Allocates; does not block.
+    /// Creates an engine for a new connection that started at `now`, and
+    /// queues the version request. `tls` must be a new connection. Allocates;
+    /// does not block.
     ///
     /// If the version request does not fit in the send limit, the engine is
     /// already closed with [`CloseReason::Overflow`].
     ///
     /// Satisfies: F-04, DS-09
     #[must_use]
-    pub fn new(limits: Limits, tls: Box<dyn Tls>) -> Self {
+    pub fn new(limits: Limits, head_unit: HeadUnit, tls: Box<dyn Tls>, now: Instant) -> Self {
         let mut engine = Self {
             limits,
             tls,
             state: State::Version,
             decoder: FrameDecoder::new(limits.max_inbound_bytes),
             assembler: Assembler::new(limits.max_message_bytes),
-            transmit: VecDeque::new(),
-            transmit_bytes: 0,
+            transmit: SendQueue::new(limits.max_pending_transmit_bytes),
+            head_unit,
+            liveness: Liveness::new(now),
             events: VecDeque::new(),
         };
         let mut version = VERSION_MAJOR.to_be_bytes().to_vec();
         version.extend_from_slice(&VERSION_MINOR.to_be_bytes());
-        if let Err(reason) = engine.send(VERSION_REQUEST, &version) {
+        if let Err(reason) = engine.send_plain(VERSION_REQUEST, &version) {
             engine.close(reason);
         }
         engine
@@ -209,10 +236,12 @@ impl Engine {
     /// ([`Limits::max_pending_events`]) and close a healthy session.
     ///
     /// A failure closes the session and is reported as [`Event::Closed`].
-    /// May allocate; never blocks.
+    /// A deadline that passed by `now` closes the session first, see
+    /// [`tick`](Self::tick). May allocate; never blocks.
     ///
-    /// Satisfies: F-04, F-05, Q-01, DS-09
-    pub fn receive(&mut self, bytes: &[u8]) {
+    /// Satisfies: F-04, F-05, F-07, Q-01, DS-09
+    pub fn receive(&mut self, bytes: &[u8], now: Instant) {
+        self.tick(now);
         if self.state == State::Closed {
             return;
         }
@@ -221,13 +250,33 @@ impl Engine {
         }
     }
 
+    /// Acts on the time `now`: a deadline that passed closes the session with
+    /// [`CloseReason::Timeout`]. Never blocks.
+    ///
+    /// Satisfies: F-07, DS-09
+    pub fn tick(&mut self, now: Instant) {
+        if self.state != State::Closed && self.liveness.expired(now) {
+            self.close(CloseReason::Timeout);
+        }
+    }
+
+    /// Returns when [`tick`](Self::tick) has to be called at the latest, or
+    /// `None` if nothing is due. Never blocks.
+    ///
+    /// Satisfies: F-07, DS-09
+    #[must_use]
+    pub fn next_deadline(&self) -> Option<Instant> {
+        match self.state {
+            State::Closed => None,
+            _ => self.liveness.next_deadline(),
+        }
+    }
+
     /// Returns the next frame to send, whole, or `None`. Never blocks.
     ///
     /// Satisfies: F-05, DS-09
     pub fn poll_transmit(&mut self) -> Option<Vec<u8>> {
-        let frame = self.transmit.pop_front()?;
-        self.transmit_bytes -= frame.len();
-        Some(frame)
+        self.transmit.pop()
     }
 
     /// Returns the oldest waiting event, or `None`. Never blocks.
@@ -262,7 +311,8 @@ impl Engine {
     fn handle_frame(&mut self, mut frame: Frame) -> Result<(), CloseReason> {
         let channel = frame.channel;
         let encrypted = frame.flags & FLAG_ENCRYPTED != 0;
-        if encrypted != (self.state == State::Authenticated) {
+        let authenticated = !matches!(self.state, State::Version | State::Handshake);
+        if encrypted != authenticated {
             let error = if encrypted {
                 CoreError::UnexpectedEncrypted { channel }
             } else {
@@ -296,7 +346,11 @@ impl Engine {
         match (self.state, channel, id) {
             (State::Version, CONTROL_CHANNEL, VERSION_RESPONSE) => self.on_version(body),
             (State::Handshake, CONTROL_CHANNEL, TLS_HANDSHAKE) => self.on_handshake(body),
-            (State::Authenticated, ..) => {
+            (State::Discovery, CONTROL_CHANNEL, DISCOVERY_REQUEST) => self.on_discovery(),
+            (State::Running, CONTROL_CHANNEL, DISCOVERY_REQUEST) => {
+                Err(CloseReason::UnexpectedMessage { channel, id })
+            }
+            (State::Discovery | State::Running, ..) => {
                 self.report(Event::Unhandled {
                     channel,
                     id,
@@ -364,8 +418,8 @@ impl Engine {
         if self.tls.is_handshaking() {
             return Ok(());
         }
-        self.send(AUTH_COMPLETE, &AUTH_OK)?;
-        self.state = State::Authenticated;
+        self.send_plain(AUTH_COMPLETE, &AUTH_OK)?;
+        self.state = State::Discovery;
         self.report(Event::Authenticated);
         Ok(())
     }
@@ -381,35 +435,42 @@ impl Engine {
         if output.is_empty() {
             return Ok(());
         }
-        self.send(TLS_HANDSHAKE, &output)
+        self.send_plain(TLS_HANDSHAKE, &output)
     }
 
-    /// Queues one plaintext control message as frames.
+    /// Answers the discovery request with the services of the head unit. The
+    /// request is not read: it names the phone, which is personal data.
     ///
     /// # Errors
     ///
-    /// [`CloseReason::Overflow`] if the queue would pass its limit, and
-    /// [`CloseReason::Protocol`] if a frame cannot be encoded.
-    fn send(&mut self, id: u16, body: &[u8]) -> Result<(), CloseReason> {
-        let mut message = id.to_be_bytes().to_vec();
-        message.extend_from_slice(body);
-        for fragment in fragments(&message) {
-            let frame = Frame {
-                channel: CONTROL_CHANNEL,
-                flags: fragment.flags,
-                total_len: fragment.total_len,
-                payload: fragment.chunk.to_vec(),
-            };
-            let mut wire = Vec::new();
-            encode_frame(&frame, &mut wire).map_err(CloseReason::Protocol)?;
-            let free = self.limits.max_pending_transmit_bytes - self.transmit_bytes;
-            if wire.len() > free {
-                return Err(CloseReason::Overflow);
-            }
-            self.transmit_bytes += wire.len();
-            self.transmit.push_back(wire);
-        }
+    /// The reason to close the session.
+    fn on_discovery(&mut self) -> Result<(), CloseReason> {
+        let body = discovery_response(&self.head_unit).encode_to_vec();
+        self.send_encrypted(DISCOVERY_RESPONSE, &body)?;
+        self.liveness.setup_done();
+        self.state = State::Running;
+        self.report(Event::ServicesAdvertised);
         Ok(())
+    }
+
+    /// Queues an unencrypted control message.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn send_plain(&mut self, id: u16, body: &[u8]) -> Result<(), CloseReason> {
+        self.transmit.push_plain(CONTROL_CHANNEL, id, body)
+    }
+
+    /// Queues an encrypted control message.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn send_encrypted(&mut self, id: u16, body: &[u8]) -> Result<(), CloseReason> {
+        let tls = self.tls.as_mut();
+        self.transmit
+            .push_encrypted(tls, CONTROL_CHANNEL, 0, id, body)
     }
 
     /// Queues `event`, or closes the session if the queue is full.
@@ -431,7 +492,34 @@ impl Engine {
         self.decoder = FrameDecoder::new(0);
         self.assembler = Assembler::new(0);
         self.transmit.clear();
-        self.transmit_bytes = 0;
         self.events.push_back(Event::Closed(reason));
+    }
+}
+
+/// Returns the discovery response of `head_unit`.
+fn discovery_response(head_unit: &HeadUnit) -> ServiceDiscoveryResponse {
+    let text = |value: &str| (!value.is_empty()).then(|| value.to_owned());
+    // Channel 0 carries the control messages, and an ID counts once.
+    let mut seen = BTreeSet::from([CONTROL_CHANNEL]);
+    let services = head_unit
+        .services
+        .iter()
+        .filter(|service| seen.insert(service.id))
+        .map(|service| ServiceEntry {
+            id: i32::from(service.id),
+        })
+        .collect();
+    ServiceDiscoveryResponse {
+        services,
+        manufacturer: text(&head_unit.manufacturer),
+        model: text(&head_unit.model),
+        model_year: text(&head_unit.model_year),
+        vehicle_id: text(&head_unit.vehicle_id),
+        driver_position: Some(i32::from(head_unit.right_hand_drive)),
+        head_unit_make: text(&head_unit.make),
+        head_unit_model: text(&head_unit.head_unit_model),
+        software_build: text(&head_unit.software_build),
+        software_version: text(&head_unit.software_version),
+        display_name: text(&head_unit.display_name),
     }
 }

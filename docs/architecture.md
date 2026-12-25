@@ -31,7 +31,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to authentication complete ([DS-09](#ds-09-session-start)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-fake-phone` crate, which acts as the phone for that session start in tests ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery ([DS-09](#ds-09-session-start)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-fake-phone` crate, which acts as the phone for that session start in tests ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -211,9 +211,9 @@ The layout comes from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2`
 
 ## DS-09 Session start
 
-Covers: F-04, F-05, Q-02
+Covers: F-04, F-05, F-06, F-07, Q-02
 
-The core must take these steps in order on channel 0, all without encryption. The head unit is the TLS client.
+The core must take these steps in order on channel 0. Steps up to authentication complete are unencrypted, the later ones encrypted. The head unit is the TLS client.
 
 | Step | Sender | Message ID | Content |
 |---|---|---|---|
@@ -221,6 +221,8 @@ The core must take these steps in order on channel 0, all without encryption. Th
 | Version response | Phone | 2 | Major, minor, status; `0xffff` means incompatible |
 | TLS handshake | Both | 3 | TLS 1.2 handshake bytes |
 | Authentication complete | Head unit | 4 | Status 0 |
+| Service discovery request | Phone | 5 | Not read: it names the phone |
+| Service discovery response | Head unit | 6 | Identity and services |
 
 - A message that the current step does not expect must end the session.
 - The caller must pass at most 16 KiB of received bytes per call and then take the events. The default event limit of 1024 is above what one such call can produce.
@@ -228,6 +230,9 @@ The core must take these steps in order on channel 0, all without encryption. Th
 - A frame must be unencrypted before authentication complete and encrypted after it.
 - Events that wait to be read, and frames that wait to be sent, must be bounded. Passing a limit ends the session.
 - The reason for the end of a session must be reported once, without received data.
+- The service list must hold only the services that the caller registered, each once, never channel 0.
+- A second discovery request must end the session.
+- A session whose phone has not sent the discovery request 30 s after its start must end. The time is passed into the core, and the core names its next deadline.
 
 The message order and values come from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 2 lists what is open.
 

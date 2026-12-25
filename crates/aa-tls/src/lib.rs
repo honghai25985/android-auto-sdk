@@ -91,13 +91,16 @@ impl std::error::Error for CredentialError {}
 /// # Examples
 ///
 /// ```no_run
-/// use aa_core::{Engine, Limits};
+/// use std::time::Instant;
+///
+/// use aa_core::{Engine, HeadUnit, Limits};
 /// use aa_tls::TlsClient;
 ///
 /// let certificate = std::fs::read("head-unit.crt")?;
 /// let key = std::fs::read("head-unit.key")?;
 /// let client = TlsClient::new(&certificate, &key)?;
-/// let engine = Engine::new(Limits::default(), client.connect()?);
+/// let tls = client.connect()?;
+/// let engine = Engine::new(Limits::default(), HeadUnit::default(), tls, Instant::now());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///

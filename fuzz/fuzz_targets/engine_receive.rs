@@ -15,7 +15,9 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use aa_core::{Engine, Event, Limits, Tls, TlsError};
+use std::time::Instant;
+
+use aa_core::{Engine, Event, HeadUnit, Limits, Tls, TlsError};
 use libfuzzer_sys::fuzz_target;
 
 /// Copies input to plaintext and ends the handshake on the first input.
@@ -50,11 +52,13 @@ impl Tls for CopyTls {
 fuzz_target!(|input: (u16, Vec<Vec<u8>>)| {
     let (limit, chunks) = input;
     let limits = Limits::default().with_max_inbound_bytes(usize::from(limit));
-    let mut engine = Engine::new(limits, Box::new(CopyTls::default()));
+    let start = Instant::now();
+    let tls = Box::new(CopyTls::default());
+    let mut engine = Engine::new(limits, HeadUnit::default(), tls, start);
     let mut closed = false;
 
     for chunk in chunks {
-        engine.receive(&chunk);
+        engine.receive(&chunk, start);
         let transmitted = std::iter::from_fn(|| engine.poll_transmit()).count();
         for event in std::iter::from_fn(|| engine.poll_event()) {
             assert!(!closed, "event after close");

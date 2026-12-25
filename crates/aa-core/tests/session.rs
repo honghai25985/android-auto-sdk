@@ -9,109 +9,10 @@
 //!
 //! Constraints: no I/O.
 
-use aa_core::{CloseReason, CoreError, Engine, Event, Limits, Tls, TlsError};
+mod common;
 
-/// A stand-in for TLS: its first flight is `hello`, the input `mid` is answered
-/// with `more`, `done` ends the handshake, `bad` fails, `leak` yields plaintext,
-/// decryption drops the first byte of each input, and encryption puts `E`
-/// before each write.
-#[derive(Default)]
-struct FakeTls {
-    /// Whether `done` has arrived.
-    done: bool,
-    /// Whether the first flight was taken.
-    greeted: bool,
-    /// "Encrypted" bytes that wait to be taken: each write after an `E`.
-    written: Vec<u8>,
-    /// Whether the second flight waits to be taken.
-    answer: bool,
-}
-
-impl Tls for FakeTls {
-    fn read_tls(&mut self, input: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError> {
-        if input == b"bad" {
-            return Err(TlsError {
-                reason: "bad record".to_owned(),
-            });
-        }
-        if self.done {
-            plaintext.extend_from_slice(&input[1..]);
-        }
-        if input == b"leak" {
-            plaintext.extend_from_slice(input);
-        }
-        self.answer |= input == b"mid";
-        self.done |= input == b"done";
-        Ok(())
-    }
-
-    fn write_plaintext(&mut self, plaintext: &[u8]) -> Result<(), TlsError> {
-        self.written.push(b'E');
-        self.written.extend_from_slice(plaintext);
-        Ok(())
-    }
-
-    fn take_output(&mut self, out: &mut Vec<u8>) {
-        out.append(&mut self.written);
-        if !self.greeted {
-            out.extend_from_slice(b"hello");
-            self.greeted = true;
-        }
-        if std::mem::take(&mut self.answer) {
-            out.extend_from_slice(b"more");
-        }
-    }
-
-    fn is_handshaking(&self) -> bool {
-        !self.done
-    }
-}
-
-/// Version response 6.1 with status 0.
-const VERSION_OK: [u8; 12] = [0, 0x03, 0, 8, 0, 2, 0, 6, 0, 1, 0, 0];
-/// TLS data that ends the fake handshake.
-const HANDSHAKE_DONE: [u8; 10] = [0, 0x03, 0, 6, 0, 3, b'd', b'o', b'n', b'e'];
-/// Encrypted message on channel 0 with ID 5 and one byte.
-const ENCRYPTED_ID_5: [u8; 8] = [0, 0x0B, 0, 4, b'E', 0, 5, 9];
-
-/// Returns an engine over [`FakeTls`].
-fn engine_with(limits: Limits) -> Engine {
-    Engine::new(limits, Box::new(FakeTls::default()))
-}
-
-/// Returns every frame waiting to be sent.
-fn sent(engine: &mut Engine) -> Vec<Vec<u8>> {
-    std::iter::from_fn(|| engine.poll_transmit()).collect()
-}
-
-/// Returns every waiting event.
-fn events(engine: &mut Engine) -> Vec<Event> {
-    std::iter::from_fn(|| engine.poll_event()).collect()
-}
-
-/// Returns an engine that has sent authentication complete, with its queues
-/// emptied.
-fn authenticated(limits: Limits) -> Engine {
-    let mut engine = engine_with(limits);
-    engine.receive(&VERSION_OK);
-    engine.receive(&HANDSHAKE_DONE);
-    sent(&mut engine);
-    events(&mut engine);
-    engine
-}
-
-/// Feeds `bytes` to a new engine and returns the reason it closed.
-///
-/// # Panics
-///
-/// Panics if the last event is not `Closed`.
-fn close_reason(mut engine: Engine, bytes: &[u8]) -> CloseReason {
-    engine.receive(bytes);
-    match events(&mut engine).pop() {
-        Some(Event::Closed(reason)) => reason,
-        other => panic!("not closed: {other:?}"),
-    }
-}
+use aa_core::{CloseReason, CoreError, Event, Limits};
+use common::*;
 
 /// A new engine asks for version 6.1.
 ///
@@ -132,7 +33,7 @@ fn new_engine_sends_the_version_request() {
 fn version_response_starts_tls() {
     let mut engine = engine_with(Limits::default());
     sent(&mut engine);
-    engine.receive(&VERSION_OK);
+    engine.receive(&VERSION_OK, now());
     assert_eq!(
         events(&mut engine),
         [Event::VersionAgreed { major: 6, minor: 1 }]
@@ -176,10 +77,10 @@ fn short_version_response_closes() {
 #[test]
 fn handshake_end_sends_auth_complete() {
     let mut engine = engine_with(Limits::default());
-    engine.receive(&VERSION_OK);
+    engine.receive(&VERSION_OK, now());
     sent(&mut engine);
     events(&mut engine);
-    engine.receive(&HANDSHAKE_DONE);
+    engine.receive(&HANDSHAKE_DONE, now());
     assert_eq!(events(&mut engine), [Event::Authenticated]);
     assert_eq!(sent(&mut engine), [[0, 3, 0, 4, 0, 4, 0x08, 0x00]]);
 }
@@ -191,7 +92,7 @@ fn handshake_end_sends_auth_complete() {
 #[test]
 fn tls_failure_closes() {
     let mut engine = engine_with(Limits::default());
-    engine.receive(&VERSION_OK);
+    engine.receive(&VERSION_OK, now());
     let bad = [0, 3, 0, 5, 0, 3, b'b', b'a', b'd'];
     let reason = close_reason(engine, &bad);
     assert!(matches!(reason, CloseReason::Tls(_)), "{reason:?}");
@@ -216,7 +117,7 @@ fn message_out_of_state_closes() {
 #[test]
 fn encryption_must_match_the_state() {
     assert_eq!(
-        close_reason(engine_with(Limits::default()), &ENCRYPTED_ID_5),
+        close_reason(engine_with(Limits::default()), &ENCRYPTED_ID_9),
         CloseReason::Protocol(CoreError::UnexpectedEncrypted { channel: 0 })
     );
     assert_eq!(
@@ -232,10 +133,10 @@ fn encryption_must_match_the_state() {
 #[test]
 fn encrypted_message_is_reported() {
     let mut engine = authenticated(Limits::default());
-    engine.receive(&ENCRYPTED_ID_5);
+    engine.receive(&ENCRYPTED_ID_9, now());
     let expected = Event::Unhandled {
         channel: 0,
-        id: 5,
+        id: 9,
         len: 1,
     };
     assert_eq!(events(&mut engine), [expected]);
@@ -247,12 +148,12 @@ fn encrypted_message_is_reported() {
 /// Verifies: F-05
 #[test]
 fn single_bytes_give_the_same_result() {
-    let wire = [&VERSION_OK[..], &HANDSHAKE_DONE, &ENCRYPTED_ID_5].concat();
+    let wire = [&VERSION_OK[..], &HANDSHAKE_DONE, &ENCRYPTED_ID_9].concat();
     let mut whole = engine_with(Limits::default());
-    whole.receive(&wire);
+    whole.receive(&wire, now());
     let mut split = engine_with(Limits::default());
     for byte in &wire {
-        split.receive(&[*byte]);
+        split.receive(&[*byte], now());
     }
     assert_eq!(sent(&mut split), sent(&mut whole));
     let expected = events(&mut whole);
@@ -267,7 +168,7 @@ fn single_bytes_give_the_same_result() {
 #[test]
 fn nothing_happens_after_closed() {
     let mut engine = engine_with(Limits::default());
-    engine.receive(&[0, 0x13, 0, 0]);
+    engine.receive(&[0, 0x13, 0, 0], now());
     assert_eq!(
         events(&mut engine),
         [Event::Closed(CloseReason::Protocol(CoreError::BadFlags {
@@ -275,7 +176,7 @@ fn nothing_happens_after_closed() {
         }))]
     );
     assert_eq!(engine.poll_transmit(), None);
-    engine.receive(&VERSION_OK);
+    engine.receive(&VERSION_OK, now());
     assert_eq!(engine.poll_event(), None);
     assert_eq!(engine.poll_transmit(), None);
 }
@@ -288,7 +189,7 @@ fn nothing_happens_after_closed() {
 fn unpolled_events_are_bounded() {
     let mut engine = authenticated(Limits::default().with_max_pending_events(2));
     for _ in 0..100 {
-        engine.receive(&ENCRYPTED_ID_5);
+        engine.receive(&ENCRYPTED_ID_9, now());
     }
     let all = events(&mut engine);
     assert_eq!(all.len(), 3);
@@ -317,7 +218,7 @@ fn unpolled_transmit_is_bounded() {
 fn overflow_leaves_nothing_to_send() {
     let mut engine = engine_with(Limits::default().with_max_pending_events(0));
     sent(&mut engine);
-    engine.receive(&VERSION_OK);
+    engine.receive(&VERSION_OK, now());
     assert_eq!(events(&mut engine), [Event::Closed(CloseReason::Overflow)]);
     assert_eq!(engine.poll_transmit(), None);
 }
@@ -329,10 +230,10 @@ fn overflow_leaves_nothing_to_send() {
 #[test]
 fn handshake_replies_are_sent() {
     let mut engine = engine_with(Limits::default());
-    engine.receive(&VERSION_OK);
+    engine.receive(&VERSION_OK, now());
     sent(&mut engine);
     events(&mut engine);
-    engine.receive(&[0, 3, 0, 5, 0, 3, b'm', b'i', b'd']);
+    engine.receive(&[0, 3, 0, 5, 0, 3, b'm', b'i', b'd'], now());
     assert_eq!(
         sent(&mut engine),
         [[0, 3, 0, 6, 0, 3, b'm', b'o', b'r', b'e']]
@@ -355,7 +256,7 @@ fn transmit_limit_counts_unsent_frames() {
 
     let mut polled = engine_with(limits);
     sent(&mut polled);
-    polled.receive(&VERSION_OK);
+    polled.receive(&VERSION_OK, now());
     assert_eq!(sent(&mut polled).len(), 1);
 }
 
@@ -366,11 +267,11 @@ fn transmit_limit_counts_unsent_frames() {
 #[test]
 fn fragments_are_decrypted_before_joining() {
     let mut engine = authenticated(Limits::default());
-    engine.receive(&[0, 0x09, 0, 3, 0, 0, 0, 4, b'E', 0, 5]);
-    engine.receive(&[0, 0x0A, 0, 3, b'E', 7, 8]);
+    engine.receive(&[0, 0x09, 0, 3, 0, 0, 0, 4, b'E', 0, 9], now());
+    engine.receive(&[0, 0x0A, 0, 3, b'E', 7, 8], now());
     let expected = Event::Unhandled {
         channel: 0,
-        id: 5,
+        id: 9,
         len: 2,
     };
     assert_eq!(events(&mut engine), [expected]);
@@ -383,7 +284,7 @@ fn fragments_are_decrypted_before_joining() {
 #[test]
 fn plaintext_during_the_handshake_closes() {
     let mut engine = engine_with(Limits::default());
-    engine.receive(&VERSION_OK);
+    engine.receive(&VERSION_OK, now());
     let leak = [0, 3, 0, 6, 0, 3, b'l', b'e', b'a', b'k'];
     assert_eq!(
         close_reason(engine, &leak),
@@ -400,11 +301,11 @@ fn plaintext_during_the_handshake_closes() {
 fn one_read_of_small_messages_fits_the_defaults() {
     // 27 bytes is the smallest frame with a TLS record that holds a message
     // ID: header, then 23 bytes that the stand-in "decrypts" by dropping one.
-    let mut frame = vec![0, 0x0B, 0, 23, b'E', 0, 5];
+    let mut frame = vec![0, 0x0B, 0, 23, b'E', 0, 9];
     frame.resize(27, 0);
     let count = 16 * 1024 / frame.len();
     let mut engine = authenticated(Limits::default());
-    engine.receive(&frame.repeat(count));
+    engine.receive(&frame.repeat(count), now());
     let all = events(&mut engine);
     assert_eq!(all.len(), count);
     assert!(matches!(all.last(), Some(Event::Unhandled { .. })));

@@ -82,7 +82,7 @@ This table states how each requirement must be checked. It is a plan, not a resu
 |---|---|
 | Unit test | F-02, F-03, F-04, F-06, F-09, F-10, F-14, F-15, Q-01, Q-02, Q-04, R-04 (test of the matrix generator) |
 | Integration test | F-01, F-02, F-05, F-07 to F-16; I-05 (used by tests) |
-| Real phone | F-01 |
+| Real phone | F-01, F-07 |
 | Fuzz test | F-03, Q-01 |
 | Review | D-01, D-02 (content of each item), D-03, D-05, I-02 (with rustdoc), Q-04 |
 | CI job | D-02 (`missing_docs` and `clippy::missing_docs_in_private_items`), D-04 (builds the site and the example), I-01 (`cargo-semver-checks`), I-03, I-04 (dependency check), I-06, Q-03, Q-05, R-01 (regenerates the matrix and fails on a difference), R-02, R-03 |
@@ -90,11 +90,13 @@ This table states how each requirement must be checked. It is a plan, not a resu
 | Measurement | T-01 to T-07 |
 | To be defined | F-17 |
 
-The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It also covers the session states up to authentication. It does not cover the messages after authentication.
+The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It also covers the session states up to service discovery. It does not cover later messages.
 
 The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It does not cover the channel list of a session or a real phone. The Q-02 status covers the input and reassembly buffers and the engine queues.
 
-The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake and decryption against an in-memory `rustls` server. The session start also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. I-05 covers only that fake phone, not session replay. None of this covers a real phone.
+The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. The session start also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. I-05 covers only that fake phone, not session replay. None of this covers a real phone.
+
+The F-06 status covers that the discovery response lists only registered services. It does not cover channel opening or a real service. The F-07 status covers only the setup timeout. It does not cover disconnection, ping, goodbye or reconnection.
 
 The Q-04 status covers only that credential errors of `aa-tls` hold no key text. It does not cover logs of audio, video or personal data.
 
@@ -117,7 +119,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | Q-05 | `scripts/release-check.sh`: `cargo deny check licenses sources` passed and `cargo deny list` listed the license of every dependency, for the workspace and `fuzz/`. | pass |
 | D-01 | Review of the headers of all Rust, shell and TOML files: each states identity, purpose, responsibilities, what it does not own, dependencies (or none) and, where relevant, constraints. Not covered: Markdown documents, `LICENSE` and generated files. | pass |
 | D-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/`, with both targets, passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
-| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start values in `engine.rs` and DS-09 and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite LIVI and aasdk and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite LIVI and aasdk and are marked unverified. No other crate has protocol facts. | pass |
+| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start and discovery values in `engine.rs` and DS-09, the field numbers in `messages.rs`, the setup timeout in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite LIVI and aasdk and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite LIVI and aasdk and are marked unverified. No other crate has protocol facts. | pass |
 | D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | R-01 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
 
@@ -126,6 +128,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | ID | Test case | Verifies | Result |
 |---|---|---|---|
 | <a id="tc-900"></a>TC-900 | Connect a real phone over USB and run Android Open Accessory (AOA) setup. The phone enters accessory mode. | F-01 | pass |
+| <a id="tc-901"></a>TC-901 | With a real phone in a running session, unplug the USB cable and plug it in again. The session ends and a new one starts. | F-07 | not run |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
