@@ -109,6 +109,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-922"></a>TC-922 | With a real phone, each video message holds one picture. | F-08 | pass |
 | <a id="tc-923"></a>TC-923 | Against the fake phone, click in the window of `xvimagesink`, `ximagesink` and `glimagesink`. The fake phone reports the touch. | F-09 | pass |
 | <a id="tc-924"></a>TC-924 | Against the fake phone, close the default window while no video arrives. The application ends and says why. | F-08 | pass |
+| <a id="tc-925"></a>TC-925 | With a real phone left in accessory mode by an earlier run, start the application. It reaches `Authenticated` without unplugging; record the time. | F-07 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -216,6 +217,14 @@ TC-923 and TC-924 record. A Debian-based x86_64 distribution on X11 with GStream
 | Mouse | All three sinks reported the click at the clicked position |
 | Closed window, no video | `xvimagesink` and `ximagesink` ended the application with `Output window was closed`. `glimagesink` did not notice |
 | Video again | The default sink kept the same window when the video started again |
+
+TC-925 record. The same phone and computer as [TC-915](#tc-915), starting the application repeatedly, the phone staying in accessory mode in between:
+
+| Item | Value |
+|---|---|
+| Without a reset at the start | **9 s** to `Authenticated` in two starts: **5 s** of silence, then a reset that was reported as failed. A third start met leftover frames and took **3.4 s** |
+| With a reset at the start and input dropped | **2.3 to 4.2 s** in six of six starts, with no error printed |
+| Phone leaving the bus after a reset | In earlier tries, a link opened at once after the reset was lost **0.3 to 0.45 s** after the start |
 
 ### First run with services
 

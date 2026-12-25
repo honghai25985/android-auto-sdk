@@ -642,7 +642,7 @@ Rules:
 
 - The runner must connect again after a session ends, with a pause that grows to at most **5 seconds**.
 - It must give up on an incompatible version, and on TLS failing **twice in a row** while no phone has accepted the head unit.
-- After a failed session, it must have the link reset and discard input that is left over. A closed link needs no reset.
+- After a failed session, it must have the link reset and discard input that is left over. A closed link needs no reset. The first connection is treated as after a failure, because an earlier run may have left a session open.
 
 ## Example application
 
@@ -856,7 +856,7 @@ classDiagram
     ChunkReader o-- BulkIn
 ```
 
-`open_accessory` switches the phone only when no accessory is present yet. `recover_accessory` resets one before that, after a failed session.
+`open_accessory` switches the phone only when no accessory is present yet. `recover_accessory` resets one before that, when the runner asks for a recovery: after a failed session and on the first connection.
 
 ```mermaid
 sequenceDiagram
@@ -865,9 +865,9 @@ sequenceDiagram
     participant O as open_accessory
     participant B as NusbBus
     participant S as start_accessory
-    opt after a failed session
+    opt after a failed session, and on the first connection
         A->>V: recover_accessory(bus)
-        V->>B: reset(accessory), then devices() until listed
+        V->>B: reset(accessory), then devices() until it returned
     end
     A->>O: open_accessory(bus, phone, identity)
     O->>B: devices()
@@ -886,6 +886,7 @@ Rules:
 
 - If a phone is already in accessory mode, the adapter must open it without sending setup requests.
 - Opening the accessory must be tried again until it succeeds or the time limit passes.
+- After a reset, an accessory that is listed counts as returned only once it was seen gone, or after **1 s**: one phone left the bus shortly after the reset ([TC-925](verification.md#tc-925)). While no accessory is listed, a device that was not listed before ends the wait: it is taken to be the phone in its normal mode.
 - A write whose length is a multiple of the packet size must be followed by a zero-length packet. Without it, one phone did not answer until the next write ([TC-914](verification.md#tc-914)).
 
 ## TCP adapter and TLS

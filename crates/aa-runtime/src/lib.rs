@@ -98,8 +98,10 @@ impl Default for Options {
 pub enum Attempt {
     /// Connect.
     Fresh,
-    /// The last session failed: reset the link, such as a USB device, before
-    /// connecting. The runner then discards input that is left over.
+    /// The link may hold an unfinished session, because the last one failed or
+    /// this is the first connection, after an earlier run of the program:
+    /// reset the link, such as a USB device, before connecting. The runner then
+    /// discards input that is left over.
     Recover,
 }
 
@@ -317,7 +319,7 @@ enum End {
 /// Satisfies: F-07, DS-09, Q-02
 pub fn run<H: Host>(host: &mut H, options: Options, stop: &AtomicBool) -> Result<(), Fatal> {
     let stopped = || stop.load(Ordering::Relaxed);
-    let mut attempt = Attempt::Fresh;
+    let mut attempt = Attempt::Recover;
     let max_pause = options.max_pause.max(MIN_PAUSE);
     let mut pause = options.first_pause;
     let mut history = History::default();
