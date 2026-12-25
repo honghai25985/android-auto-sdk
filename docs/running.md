@@ -30,7 +30,7 @@ The session has no video, audio or touch yet: it authenticates the head unit, an
 
 - The computer runs Linux.
 - The fake phone procedure was run with OpenSSL 3.0.13 on Linux Mint 22.3.
-- The application has run against one real phone over USB. With a certificate it does not trust, accessory mode, the USB transport and reconnection work, but authentication does not ([TC-902 and TC-903](verification.md#manual-test-cases)). With a certificate it trusts, authentication and service discovery also succeed, including reconnection after a lost link and after a physical USB unplug and replug ([TC-901 and TC-904](verification.md#manual-test-cases)). No certificate is shipped with the SDK or committed to the repository, and none should be; see [Need to Confirm](#need-to-confirm).
+- The application has run against one real phone over USB. With a certificate it does not trust, accessory mode, the USB transport and reconnection work, but authentication does not ([TC-902 and TC-903](verification.md#manual-test-cases)). With a certificate it trusts, authentication and service discovery also succeed, including reconnection after a lost link and after a physical USB unplug and replug ([TC-901 and TC-904](verification.md#manual-test-cases)); see [Need to Confirm](#need-to-confirm) for where that certificate came from.
 
 ## Get and build the code
 
