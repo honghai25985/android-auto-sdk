@@ -98,6 +98,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-911"></a>TC-911 | On a Raspberry Pi 4B, run the application with a phone and `--video "v4l2h264dec ! videoconvert ! xvimagesink"`. The picture is right, touch works and music is heard. | F-08, F-09, F-11 | pass |
 | <a id="tc-912"></a>TC-912 | On a Raspberry Pi 4B, run `cargo test -p aa-adapter-gstreamer --features gstreamer --test pipeline -- --ignored`. The hardware decoder gives out one picture without waiting for the next. | F-08, Q-02 | pass |
 | <a id="tc-913"></a>TC-913 | In the run of [TC-911](#tc-911), play music and start navigation in Google Maps. The music gets quieter during the spoken directions. | F-11 | pass |
+| <a id="tc-914"></a>TC-914 | With a real phone in a running session, send pings padded so that their frame is **512 bytes**, one USB packet. Each is answered before the next message is written. | F-02 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -175,6 +176,13 @@ TC-911 record:
 | Processor use | Without a phone, against the fake phone at 800 by 480 with a still picture: 30 percent of one core with the default pipeline, 17 percent with `v4l2h264dec` |
 
 TC-912 record: the test passed on a Raspberry Pi 4B with GStreamer 1.26.2.
+
+TC-914 record. The developer's phone on protocol `6.2`, on a Debian-based x86_64 distribution, with a temporary change that padded every second ping:
+
+| Item | Value |
+|---|---|
+| Without a zero-length packet | No answer to a padded ping arrived until the next ping was written, about **1.5 s** later |
+| With a zero-length packet | Padded pings were answered in a median of **3 ms**, small ones in **2 ms** |
 
 ### First run with services
 

@@ -195,6 +195,38 @@ impl BulkIn for NusbIn {
 /// Bulk OUT endpoint of an open accessory, which keeps its interface claimed.
 struct NusbOut(Endpoint<Bulk, Out>);
 
+impl NusbOut {
+    /// Sends one transfer of `chunk`, which may be empty, and returns the bytes
+    /// accepted. `start` and `timeout` are those of the whole write.
+    ///
+    /// # Errors
+    ///
+    /// As [`TransportWriter::write_all`].
+    fn transfer(
+        &mut self,
+        chunk: &[u8],
+        start: Instant,
+        timeout: Duration,
+    ) -> Result<usize, TransportError> {
+        let left = remaining(start, timeout).ok_or(TransportError::Timeout)?;
+        self.0.submit(Buffer::from(chunk));
+        // On a timeout the transfer stays pending. The link is unusable then,
+        // and dropping the endpoint cancels it.
+        let done = self
+            .0
+            .wait_next_complete(left)
+            .ok_or(TransportError::Timeout)?;
+        done.status.map_err(transfer_error)?;
+        Ok(done.actual_len)
+    }
+}
+
+/// Whether `len` bytes fill packets of `max_packet` bytes exactly, so that
+/// nothing shows the receiver where they end.
+fn ends_on_packet_boundary(len: usize, max_packet: usize) -> bool {
+    len > 0 && len.is_multiple_of(max_packet)
+}
+
 impl TransportWriter for NusbOut {
     /// See [`TransportWriter::write_all`].
     ///
@@ -203,30 +235,43 @@ impl TransportWriter for NusbOut {
     /// As specified by the trait.
     ///
     /// Satisfies: F-02, DS-03
-    fn write_all(&mut self, mut data: &[u8], timeout: Duration) -> Result<(), TransportError> {
+    fn write_all(&mut self, data: &[u8], timeout: Duration) -> Result<(), TransportError> {
         // An earlier write timed out, so part of its data may be sent. Its
         // completion must not be taken for one of this write.
         if !data.is_empty() && self.0.pending() > 0 {
             return Err(TransportError::Closed);
         }
         let start = Instant::now();
-        // Unverified: no zero-length packet follows data that ends on a packet
-        // boundary, because AOA does not mention one.
-        while !data.is_empty() {
-            let left = remaining(start, timeout).ok_or(TransportError::Timeout)?;
-            let chunk = &data[..data.len().min(TRANSFER_BYTES)];
-            self.0.submit(Buffer::from(chunk));
-            // On a timeout the transfer stays pending. The link is unusable
-            // then, and dropping the endpoint cancels it.
-            let done = self
-                .0
-                .wait_next_complete(left)
-                .ok_or(TransportError::Timeout)?;
-            done.status.map_err(transfer_error)?;
-            data = &data[done.actual_len..];
-        }
-        Ok(())
+        let max_packet = self.0.max_packet_size();
+        write_transfers(data, max_packet, |chunk| {
+            self.transfer(chunk, start, timeout)
+        })
     }
+}
+
+/// Sends `data` as bulk OUT transfers of an endpoint with packets of
+/// `max_packet` bytes. `submit` sends one transfer and returns the bytes accepted.
+///
+/// # Errors
+///
+/// The first error of `submit`; no transfer follows it.
+fn write_transfers(
+    mut data: &[u8],
+    max_packet: usize,
+    mut submit: impl FnMut(&[u8]) -> Result<usize, TransportError>,
+) -> Result<(), TransportError> {
+    // The phone holds a write that fills its last packet until a shorter one
+    // follows (seen with one phone, TC-914), so an empty transfer ends it.
+    let end_with_empty = ends_on_packet_boundary(data.len(), max_packet);
+    while !data.is_empty() {
+        let chunk = &data[..data.len().min(TRANSFER_BYTES)];
+        let sent = submit(chunk)?;
+        data = &data[sent..];
+    }
+    if end_with_empty {
+        submit(&[])?;
+    }
+    Ok(())
 }
 
 /// Opens the first bulk IN and the first bulk OUT endpoint of `interface`, as
@@ -294,7 +339,8 @@ fn transfer_error(error: TransferError) -> TransportError {
 
 #[cfg(test)]
 mod tests {
-    //! Unit tests of the error mapping, which needs no device.
+    //! Unit tests of the error mapping and the packet boundary rule, which need
+    //! no device.
 
     use super::*;
 
@@ -309,6 +355,44 @@ mod tests {
         }
         for failure in [TransferError::Stall, TransferError::Fault] {
             assert!(matches!(transfer_error(failure), TransportError::Io(_)));
+        }
+    }
+
+    /// Lengths of the transfers that a write of `len` bytes makes.
+    fn transfers_of(len: usize) -> Vec<usize> {
+        let mut sent = Vec::new();
+        write_transfers(&vec![0; len], 512, |chunk| {
+            sent.push(chunk.len());
+            Ok(chunk.len())
+        })
+        .unwrap();
+        sent
+    }
+
+    /// The empty transfer follows all the data of a write that fills its last
+    /// packet, and only that one.
+    ///
+    /// Test case: TC-266
+    /// Verifies: F-02
+    #[test]
+    fn empty_transfer_follows_the_data() {
+        assert_eq!(transfers_of(512), [512, 0]);
+        assert_eq!(transfers_of(511), [511]);
+        assert_eq!(transfers_of(TRANSFER_BYTES + 512), [TRANSFER_BYTES, 512, 0]);
+        assert_eq!(transfers_of(0), [0; 0]);
+    }
+
+    /// A write that fills its last packet needs an empty transfer after it.
+    ///
+    /// Test case: TC-265
+    /// Verifies: F-02
+    #[test]
+    fn full_last_packet_needs_an_empty_transfer() {
+        for full in [512, 1024, TRANSFER_BYTES] {
+            assert!(ends_on_packet_boundary(full, 512), "{full}");
+        }
+        for short in [0, 1, 511, 513] {
+            assert!(!ends_on_packet_boundary(short, 512), "{short}");
         }
     }
 }
