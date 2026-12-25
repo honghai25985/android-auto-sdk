@@ -57,7 +57,7 @@ pub fn connect(addr: SocketAddr, timeout: Duration) -> Result<Transport, Transpo
     if timeout.is_zero() {
         return Err(TransportError::Timeout);
     }
-    let stream = TcpStream::connect_timeout(&addr, timeout).map_err(map_error)?;
+    let stream = open(addr, timeout)?;
     // Both handles refer to one socket. The read and write timeouts are
     // separate socket options, so the halves do not disturb each other.
     let writer = stream.try_clone().map_err(map_error)?;
@@ -65,6 +65,19 @@ pub fn connect(addr: SocketAddr, timeout: Duration) -> Result<Transport, Transpo
         reader: Box::new(Reader(stream)),
         writer: Box::new(Writer(writer)),
     })
+}
+
+/// Returns a connected socket that sends each write at once. Frames are small
+/// and timely, such as touches, and the kernel would otherwise hold one back
+/// until the peer acknowledges the one before it.
+///
+/// # Errors
+///
+/// As [`connect`].
+fn open(addr: SocketAddr, timeout: Duration) -> Result<TcpStream, TransportError> {
+    let stream = TcpStream::connect_timeout(&addr, timeout).map_err(map_error)?;
+    stream.set_nodelay(true).map_err(map_error)?;
+    Ok(stream)
 }
 
 /// Receiving half: the only user of the socket's read timeout.
@@ -161,8 +174,10 @@ fn map_stream_error(error: io::Error) -> TransportError {
 
 #[cfg(test)]
 mod tests {
-    //! Unit tests of the error mapping; a dead link cannot be produced on
-    //! loopback.
+    //! Unit tests of the error mapping and the socket options; a dead link
+    //! cannot be produced on loopback.
+
+    use std::net::{Ipv4Addr, TcpListener};
 
     use super::*;
 
@@ -189,5 +204,17 @@ mod tests {
         ));
         let connecting = map_error(ErrorKind::TimedOut.into());
         assert!(matches!(connecting, TransportError::Timeout));
+    }
+
+    /// The socket does not hold small writes back.
+    ///
+    /// Test case: TC-293
+    /// Verifies: F-02
+    #[test]
+    fn writes_are_not_delayed() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+        let address = listener.local_addr().expect("address");
+        let stream = open(address, Duration::from_secs(10)).expect("connect");
+        assert!(stream.nodelay().expect("option"));
     }
 }
