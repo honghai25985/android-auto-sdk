@@ -220,7 +220,7 @@ The developer ran `aa-example run` with the `gstreamer` feature against the same
 
 A milestone is listed here after each of its requirements meets these conditions: design, and either code with a test or recorded evidence; no manual test case is open or failed, and no evidence has failed.
 
-Finished milestones: M1, M2, M3
+Finished milestones: M1, M2, M3, M4
 
 ## Need to Confirm
 
