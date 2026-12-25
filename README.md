@@ -49,7 +49,7 @@ Run these commands in the repository root, on the host or in the [development co
 
 Each command ends with exit status 0 on success. On failure, fix the first reported error and run the command again.
 
-For the slower checks of a milestone or release, see [Release checks](docs/verification.md#release-checks).
+For the slower checks of a milestone or release, see [Release checks](docs/process.md#release-checks).
 
 ## License
 
@@ -62,6 +62,8 @@ Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
 - [Setup guide](docs/setup.md): development image and host installation
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
+- [Design](docs/design.md): modules, types, call sequences and the protocol.
+- [Process](docs/process.md): quality gates and traceability.
 - [Verification](docs/verification.md)
 - [Running the example application](docs/running.md): the `run` command and the fake phone
 - [USB setup](docs/usb-setup.md): USB access rights and the accessory mode check on Linux

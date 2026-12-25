@@ -31,7 +31,7 @@ Without a window, the session authenticates the head unit, offers the phone no s
 ## Assumptions
 
 - The computer runs Linux.
-- The fake phone procedure was run with OpenSSL 3.0.13 on Linux Mint 22.3.
+- The fake phone procedure was run with OpenSSL 3.0.13 on a Debian-based distribution.
 - The application has run against one real phone over USB. With a certificate it does not trust, accessory mode, the USB transport and reconnection work, but authentication does not ([TC-902 and TC-903](verification.md#manual-test-cases)). With a certificate it trusts, authentication and service discovery also succeed, including reconnection after a lost link and after a physical USB unplug and replug ([TC-901 and TC-904](verification.md#manual-test-cases)); see [Need to Confirm](#need-to-confirm) for where that certificate came from. The phone's screen has also been shown in the window, without sound ([TC-905](verification.md#tc-905)).
 
 ## Get and build the code
@@ -90,7 +90,7 @@ This shows a whole session without a phone. It does not show that a real phone b
    ServicesAdvertised
    ```
 
-5. Press Enter. It prints `Closed(LocalShutdown)` and ends with exit status 0.
+5. Press Enter. It prints `Closed(LocalShutdown)` and ends with exit status `0`.
 6. Remove the files: `rm -r /tmp/aa-try`.
 
 To see how the application recovers, add `--script` to the command of step 2:
@@ -101,8 +101,8 @@ To see how the application recovers, add `--script` to the command of step 2:
 | `goodbye` | Says goodbye once it knows the services | Connects again |
 | `disconnect` | Closes the connection | Connects again |
 | `bad-frame` | Sends a frame that breaks the protocol | Ends the session and connects again |
-| `silent` | Stops answering | Ends the session after 5 seconds and connects again |
-| `incompatible-version` | Refuses the protocol version | Ends with exit status 1 |
+| `silent` | Stops answering | Ends the session after **5 seconds** and connects again |
+| `incompatible-version` | Refuses the protocol version | Ends with exit status `1` |
 
 ## Run with a phone
 
@@ -124,7 +124,7 @@ The application does not check the certificate of the phone. See [Architecture: 
 
 ## Show the video
 
-The window is built only when asked for, with the `gstreamer` feature. It shows the phone's screen at 800 by 480 pixels, and takes the mouse or a touchscreen as touch. One real phone has been shown in the window and has taken touch ([TC-905 and TC-906](verification.md#manual-test-cases)).
+The window is built only when asked for, with the `gstreamer` feature. It shows the phone's screen at **800 by 480 pixels**, and takes the mouse or a touchscreen as touch. One real phone has been shown in the window and has taken touch ([TC-905 and TC-906](verification.md#manual-test-cases)).
 
 Run the application with your files and the ID of the phone:
 
@@ -141,7 +141,7 @@ touch: down 0 at 412,230
 touch: up 0 at 412,230
 ```
 
-The fake phone uses the channels of the example application, sends the one picture 30 times a second and prints no other input. A file of your own must be H.264 with start codes, 800 by 480 pixels, with an access unit delimiter before each picture.
+The fake phone uses the channels of the example application, sends the one picture **30 times a second** and prints no other input. A file of your own must be H.264 with start codes, **800 by 480 pixels**, with an access unit delimiter before each picture.
 
 `--sink <element>` at the end of the command names another GStreamer video sink; the default is `xvimagesink`. Which input a sink reports differs. This table comes from the functions that the plugins of GStreamer 1.24.2 use; see [Need to Confirm](#need-to-confirm), item 5:
 
@@ -153,7 +153,7 @@ The fake phone uses the channels of the example application, sends the one pictu
 
 `xvimagesink` and `ximagesink` are in the `gstreamer1.0-x` package, and `glimagesink` is in `gstreamer1.0-gl`. A sink that needs a user interface loop of its own, such as `gtksink`, does not work: the application runs none.
 
-The pictures that the window cannot decode in time are not skipped. If more than 4 MiB wait, or the stream cannot be decoded, the application ends the session, and the next session starts a new stream. After three such sessions in a row it stops: the window could not keep up with, or could not decode, the video. A minute of video without such a failure starts the count again.
+The pictures that the window cannot decode in time are not skipped. If more than **4 MiB** wait, or the stream cannot be decoded, the application ends the session, and the next session starts a new stream. After **three such sessions** in a row it stops: the window could not keep up with, or could not decode, the video. A minute of video without such a failure starts the count again.
 
 ### Replace the decoder, the sinks or the microphone
 
@@ -208,23 +208,23 @@ Events go to standard output, failures to standard error. No key, message conten
 | `link lost: ...` | The connection failed |
 | `cannot reset the phone: ...` | The USB reset after a failed session did not work. The application still tries to connect |
 | `cannot connect: ...` | No connection; the reason follows |
-| `connecting again in ...` | The pause before the next attempt. It grows from 0.5 to 5 seconds until a session starts |
+| `connecting again in ...` | The pause before the next attempt. It grows from **0.5 to 5 seconds** until a session starts |
 
-The application ends when you press Enter or close the window, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than 20 seconds after a failed session. If its standard input is closed, only killing the process ends it.
+The application ends when you press Enter or close the window, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than **20 seconds** after a failed session. If its standard input is closed, only killing the process ends it.
 
 ## Errors
 
-The exit status is 0 after Enter, 1 for a failure and 2 for a wrong command line.
+The exit status is `0` after Enter, `1` for a failure and `2` for a wrong command line.
 
 | Message | Meaning | Action |
 |---|---|---|
 | `cannot read <file>: ...` | A certificate or key file cannot be read. Nothing was connected. | Check the path and the access rights. |
 | A message about the certificate or private key | A file holds no usable PEM data. | Check the format of both files. |
-| `the phone rejects the protocol version (...)` | The phone does not accept version 6.1. | Report the phone model and the version. |
+| `the phone rejects the protocol version (...)` | The phone does not accept version `6.1`. | Report the phone model and the version. |
 | `the video output ended: ...` | The window could not open, or was closed | Check the sink name or `--video` description and the graphical session |
 | `..., in 3 sessions in a row; ...` | The window could not keep up with, or could not decode, the video | Run on a faster machine, or check the video stream |
 | `this build has no window or sound; ...` | `--sink`, `--video`, `--audio-out` or `--audio-in` was given without the `gstreamer` feature | Build with the feature |
-| `TLS failed before the phone accepted: ...` | TLS failed twice in a row and no session had started. The phone may refuse the certificate. | Check that the certificate and key belong together and are accepted by phones. |
+| `TLS failed before the phone accepted: ...` | TLS failed **twice in a row** and no session had started. The phone may refuse the certificate. | Check that the certificate and key belong together and are accepted by phones. |
 
 The application gives up after `the phone rejects the protocol version` and `TLS failed before the phone accepted`, because connecting again would not help.
 
@@ -236,14 +236,14 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 
 ## Need to Confirm
 
-1. Whether resetting the phone over USB clears a failed session while the phone stays connected. When the phone was physically unplugged ([TC-901](verification.md#manual-test-cases)), the reset call ran but failed because the device was already gone, and the application recovered by re-discovering the phone once it returned; a failure that leaves the phone connected but stuck has still not been tried.
+1. Whether resetting the phone over USB clears a failed session while the phone stays connected. When the phone was physically unplugged ([TC-901](verification.md#manual-test-cases)), the reset failed because the device was already gone, and the application found the phone again once it returned. When the link timed out with the phone connected, the application recovered ([TC-904](verification.md#manual-test-cases)). That was one run with one phone. Try other failures and phones.
 2. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
 3. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
-4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The certificate used for [TC-901 and TC-904](verification.md#manual-test-cases) was borrowed by the developer for that check only; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
+4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The developer obtained the certificate that a phone accepted separately from the project; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
 5. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. Touch worked in the window in one run on a desktop ([TC-906](verification.md#tc-906)), whose sink and input device are not recorded, and in one on a Raspberry Pi 4B with a touchscreen and `xvimagesink` ([TC-907](verification.md#tc-907)). Check each sink with its input device.
 6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
-7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
-8. Whether spoken guidance and system sounds are heard in full, and whether music returns to full volume after a prompt. Music was lowered under navigation prompts with a phone ([TC-909](verification.md#tc-909)), and the byte order of the samples (little-endian) comes from no confirmed source. Listen with a phone.
+7. Whether a phone sends exactly one picture in each video message, as the window assumes. The picture was right with one phone ([TC-911](verification.md#tc-911)). If it does not, the picture would be damaged. Check with other phones.
+8. Whether spoken guidance and system sounds are heard in full, and whether music returns to full volume after a prompt. Music was lowered under navigation prompts with a phone ([TC-909](verification.md#tc-909), [TC-913](verification.md#tc-913)). No confirmed source gives the byte order of the samples; music was heard with little-endian ([TC-908](verification.md#tc-908)). Listen with a phone.
 9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with devices other than the defaults. Tests that run by default use test elements only. One hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911)), and its decoder has a test that is run by hand there ([TC-912](verification.md#tc-912)). Try each with its device, on each distribution and board.
 
 ## Related documents

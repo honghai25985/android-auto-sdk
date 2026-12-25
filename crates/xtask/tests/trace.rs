@@ -65,6 +65,7 @@ impl Tree {
         let tree = Tree(root);
         tree.write("docs/requirements.md", REQUIREMENTS);
         tree.write("docs/architecture.md", ARCHITECTURE);
+        tree.write("docs/process.md", "");
         tree.verification("", "", "none");
         tree.write("crates/demo/src/lib.rs", SOURCE);
         tree
@@ -126,8 +127,8 @@ fn test_source(case: &str, id: &str) -> String {
 
 /// Code cells link to the line of each tagged item.
 ///
-/// Test case: TC-001
-/// Verifies: R-04
+/// Test case: PT-001
+/// Verifies: P-09
 #[test]
 fn links_to_items() {
     let tree = Tree::new("links");
@@ -149,8 +150,8 @@ fn links_to_items() {
 
 /// The module path of an item comes from the file path.
 ///
-/// Test case: TC-002
-/// Verifies: R-04
+/// Test case: PT-002
+/// Verifies: P-09
 #[test]
 fn module_path_comes_from_file_path() {
     let source = "/// Satisfies: F-01\nfn run() {}\n";
@@ -169,8 +170,8 @@ fn module_path_comes_from_file_path() {
 
 /// Every requirement ID and test case ID in the matrix is a link.
 ///
-/// Test case: TC-003
-/// Verifies: R-04
+/// Test case: PT-003
+/// Verifies: P-09
 #[test]
 fn ids_are_links() {
     let tree = Tree::new("ids");
@@ -194,10 +195,123 @@ fn ids_are_links() {
     ));
 }
 
+/// Process requirements, design, tests and evidence are read from the process
+/// document, listed apart and linked there.
+///
+/// Test case: PT-025
+/// Verifies: P-07, P-09
+#[test]
+fn process_ids_are_listed_and_linked() {
+    let tree = Tree::new("process");
+    tree.write(
+        "docs/process.md",
+        "## Process requirements\n\n| ID | Requirement | Milestone |\n|---|---|---|\n\
+         | <a id=\"p-01\"></a>P-01 | Traced. | M1 |\n\n\
+         ## PS-01 Gates\n\nCovers: P-01\n\n\
+         ## Evidence\n\n| ID | Evidence | Result |\n|---|---|---|\n| P-01 | Review. | pass |\n",
+    );
+    tree.write("crates/demo/tests/t.rs", &test_source("PT-001", "P-01"));
+    let matrix = tree.matrix();
+    let (software, process) = matrix
+        .split_once("## Process requirements")
+        .expect("process section");
+    let row = tree.row("P-01");
+
+    assert!(!software.contains("P-01"));
+    assert!(process.contains(&row));
+    assert!(row.starts_with("| [P-01](process.md#p-01) Traced. |"));
+    assert!(row.contains("[PS-01](process.md#ps-01-gates)"));
+    assert!(row.contains("[PT-001](#pt-001)"));
+    assert!(row.contains("[evidence](process.md#evidence)"));
+    assert!(matrix.contains("## Process test cases"));
+}
+
+/// An ID defined in the wrong document, or with a retired prefix, is rejected.
+///
+/// Test case: PT-026
+/// Verifies: P-07
+#[test]
+fn ids_stay_in_their_document() {
+    let tree = Tree::new("home");
+    let table = |id: &str| {
+        let anchor = id.to_ascii_lowercase();
+        format!(
+            "## Process requirements\n\n| ID | Requirement | Milestone |\n|---|---|---|\n\
+             | <a id=\"{anchor}\"></a>{id} | Text. | M1 |\n"
+        )
+    };
+    for (path, text) in [
+        ("docs/process.md", table("F-09")),
+        (
+            "docs/process.md",
+            "## DS-09 Gates\n\nCovers: F-01\n".to_owned(),
+        ),
+        ("docs/process.md", table("D-01")),
+        (
+            "docs/architecture.md",
+            "## PS-01 Gates\n\nCovers: F-01\n".to_owned(),
+        ),
+        (
+            "docs/requirements.md",
+            format!("{REQUIREMENTS}| <a id=\"p-01\"></a>P-01 | x | M1 |\n"),
+        ),
+    ] {
+        tree.write("docs/requirements.md", REQUIREMENTS);
+        tree.write("docs/architecture.md", ARCHITECTURE);
+        tree.write("docs/process.md", "");
+        tree.write(path, &text);
+        assert!(tree.error().starts_with(path), "{path}: {text}");
+    }
+
+    // Evidence and manual cases stay in their document too.
+    tree.write("docs/architecture.md", ARCHITECTURE);
+    tree.write("docs/requirements.md", REQUIREMENTS);
+    tree.write("docs/process.md", &table("P-01"));
+    tree.verification("| P-01 | Review. | pass |\n", "", "none");
+    assert!(tree.error().starts_with("docs/verification.md:"));
+    tree.verification(
+        "",
+        "| <a id=\"pt-900\"></a>PT-900 | x | F-01 | pass |\n",
+        "none",
+    );
+    assert!(tree.error().starts_with("docs/verification.md:"));
+    tree.verification("", "", "none");
+
+    // A test case verifies only IDs of its own side.
+    for (case, id) in [("TC-001", "P-01"), ("PT-001", "F-01")] {
+        tree.write("crates/demo/tests/t.rs", &test_source(case, id));
+        assert!(tree.error().contains(case), "{case} {id}");
+    }
+    tree.write("crates/demo/tests/t.rs", "");
+    tree.verification(
+        "",
+        "| <a id=\"tc-900\"></a>TC-900 | x | P-01 | pass |\n",
+        "none",
+    );
+    assert!(tree.error().contains("TC-900"));
+    tree.verification("", "", "none");
+
+    // A manual case of the process is defined and linked in its document.
+    tree.write(
+        "docs/process.md",
+        &format!(
+            "{}\n## Manual test cases\n\n| ID | Test case | Verifies | Result |\n\
+             |---|---|---|---|\n| <a id=\"pt-900\"></a>PT-900 | x | P-01 | pass |\n",
+            table("P-01")
+        ),
+    );
+    assert!(tree.row("P-01").contains("[PT-900](process.md#pt-900)"));
+
+    // A bad `Covers:` line is reported against the process document.
+    tree.write("docs/requirements.md", REQUIREMENTS);
+    tree.write("docs/process.md", "## PS-01 Gates\n\nCovers: F-99\n");
+    assert!(tree.error().starts_with("docs/process.md:3: "));
+}
+
 /// Duplicate, missing and malformed test case IDs are rejected.
 ///
-/// Test case: TC-004
-/// Verifies: R-02
+/// Test case: PT-004
+/// Verifies: P-07
 #[test]
 fn bad_test_case_id_fails() {
     let tree = Tree::new("case-id");
@@ -218,8 +332,8 @@ fn bad_test_case_id_fails() {
 
 /// An ID that no document defines is rejected, wherever it appears.
 ///
-/// Test case: TC-005
-/// Verifies: R-02
+/// Test case: PT-005
+/// Verifies: P-07
 #[test]
 fn unknown_id_fails() {
     let tree = Tree::new("unknown");
@@ -244,8 +358,8 @@ fn unknown_id_fails() {
 
 /// A tag that cannot be assigned to an item is an error, not silently lost.
 ///
-/// Test case: TC-006
-/// Verifies: R-02
+/// Test case: PT-006
+/// Verifies: P-07
 #[test]
 fn tag_on_unsupported_item_fails() {
     let tree = Tree::new("unsupported");
@@ -258,8 +372,8 @@ fn tag_on_unsupported_item_fails() {
 
 /// `check` fails when the committed matrix no longer matches the sources.
 ///
-/// Test case: TC-007
-/// Verifies: R-01
+/// Test case: PT-007
+/// Verifies: P-06
 #[test]
 fn stale_file_fails() {
     let tree = Tree::new("stale");
@@ -274,8 +388,8 @@ fn stale_file_fails() {
 
 /// A finished milestone requires design, and evidence or code with a test.
 ///
-/// Test case: TC-008
-/// Verifies: R-03
+/// Test case: PT-008
+/// Verifies: P-08
 #[test]
 fn finished_milestone_gap_fails() {
     let tree = Tree::new("gap");
@@ -312,8 +426,8 @@ fn finished_milestone_gap_fails() {
 
 /// The status follows from code, tests, manual results and evidence.
 ///
-/// Test case: TC-009
-/// Verifies: R-03
+/// Test case: PT-009
+/// Verifies: P-08
 #[test]
 fn status_column() {
     let tree = Tree::new("status");
@@ -375,8 +489,8 @@ impl Tree {
 
 /// Test tags are only accepted on tests that always run.
 ///
-/// Test case: TC-010
-/// Verifies: R-03
+/// Test case: PT-010
+/// Verifies: P-08
 #[test]
 fn verifies_needs_a_test_that_runs() {
     let tree = Tree::new("runs");
@@ -397,8 +511,8 @@ fn verifies_needs_a_test_that_runs() {
 
 /// A test is a check, not an implementation.
 ///
-/// Test case: TC-011
-/// Verifies: R-03
+/// Test case: PT-011
+/// Verifies: P-08
 #[test]
 fn satisfies_on_a_test_fails() {
     let tree = Tree::new("satisfies-test");
@@ -407,8 +521,8 @@ fn satisfies_on_a_test_fails() {
 
 /// A row that cannot be parsed is reported, not skipped.
 ///
-/// Test case: TC-012
-/// Verifies: R-02
+/// Test case: PT-012
+/// Verifies: P-07
 #[test]
 fn unparsed_rows_fail() {
     let tree = Tree::new("rows");
@@ -442,8 +556,8 @@ fn unparsed_rows_fail() {
 
 /// The milestone gate cannot be switched off by a malformed line.
 ///
-/// Test case: TC-013
-/// Verifies: R-03
+/// Test case: PT-013
+/// Verifies: P-08
 #[test]
 fn malformed_milestones_fail() {
     let tree = Tree::new("milestones");
@@ -466,8 +580,8 @@ fn malformed_milestones_fail() {
 
 /// A tag that does not count is reported instead of ignored.
 ///
-/// Test case: TC-014
-/// Verifies: R-02
+/// Test case: PT-014
+/// Verifies: P-07
 #[test]
 fn misplaced_or_malformed_tags_fail() {
     let tree = Tree::new("misplaced");
@@ -495,8 +609,8 @@ fn misplaced_or_malformed_tags_fail() {
 
 /// Every Rust file of a crate and of the fuzz package is scanned.
 ///
-/// Test case: TC-015
-/// Verifies: R-02
+/// Test case: PT-015
+/// Verifies: P-07
 #[test]
 fn all_rust_files_are_scanned() {
     let tree = Tree::new("files");
@@ -520,8 +634,8 @@ fn all_rust_files_are_scanned() {
 
 /// Design headings and `Covers:` lines are validated; code blocks are not.
 ///
-/// Test case: TC-016
-/// Verifies: R-02
+/// Test case: PT-016
+/// Verifies: P-07
 #[test]
 fn malformed_design_fails() {
     let tree = Tree::new("design");
@@ -554,8 +668,8 @@ fn malformed_design_fails() {
 
 /// Evidence counts only with result `pass` and outside comments and fences.
 ///
-/// Test case: TC-017
-/// Verifies: R-03
+/// Test case: PT-017
+/// Verifies: P-08
 #[test]
 fn only_passing_evidence_counts() {
     let tree = Tree::new("evidence");
@@ -579,8 +693,8 @@ fn only_passing_evidence_counts() {
 
 /// A manual case that has not passed outweighs every other proof.
 ///
-/// Test case: TC-018
-/// Verifies: R-03
+/// Test case: PT-018
+/// Verifies: P-08
 #[test]
 fn unpassed_manual_case_blocks() {
     let tree = Tree::new("manual-blocks");
@@ -601,8 +715,8 @@ fn unpassed_manual_case_blocks() {
 
 /// Only the crate-relative directory decides the module path.
 ///
-/// Test case: TC-019
-/// Verifies: R-04
+/// Test case: PT-019
+/// Verifies: P-09
 #[test]
 fn module_named_tests_keeps_its_path() {
     let source = "/// Satisfies: F-01\nfn f() {}\n";
@@ -622,8 +736,8 @@ fn module_named_tests_keeps_its_path() {
 
 /// Tags shown in a documentation example are not tags.
 ///
-/// Test case: TC-020
-/// Verifies: R-02
+/// Test case: PT-020
+/// Verifies: P-07
 #[test]
 fn fenced_doc_examples_are_ignored() {
     let tree = Tree::new("fenced");
@@ -637,8 +751,8 @@ fn fenced_doc_examples_are_ignored() {
 
 /// A manual case must say what it checks.
 ///
-/// Test case: TC-021
-/// Verifies: R-02
+/// Test case: PT-021
+/// Verifies: P-07
 #[test]
 fn manual_case_without_target_fails() {
     let tree = Tree::new("no-target");
@@ -649,8 +763,8 @@ fn manual_case_without_target_fails() {
 
 /// A row that Markdown shows but the parser drops is an error.
 ///
-/// Test case: TC-022
-/// Verifies: R-02
+/// Test case: PT-022
+/// Verifies: P-07
 #[test]
 fn dropped_rows_fail() {
     let tree = Tree::new("dropped");
@@ -677,8 +791,8 @@ fn dropped_rows_fail() {
 
 /// Failed evidence outweighs an automated test.
 ///
-/// Test case: TC-023
-/// Verifies: R-03
+/// Test case: PT-023
+/// Verifies: P-08
 #[test]
 fn failed_evidence_blocks() {
     let tree = Tree::new("failed-evidence");
@@ -692,8 +806,8 @@ fn failed_evidence_blocks() {
 
 /// A list that wraps onto the next line is not silently cut short.
 ///
-/// Test case: TC-024
-/// Verifies: R-02
+/// Test case: PT-024
+/// Verifies: P-07
 #[test]
 fn wrapped_lists_fail() {
     let tree = Tree::new("wrapped");

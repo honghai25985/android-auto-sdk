@@ -1,4 +1,4 @@
-# Purpose:     Dependency license and source policy (requirement Q-05).
+# Purpose:     Dependency license and source policy (requirement P-11).
 # Responsibilities: allowed licenses and allowed dependency sources.
 # Does not own: the choice of dependencies, and running the check
 #              (scripts/ci.sh).

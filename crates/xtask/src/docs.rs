@@ -8,7 +8,7 @@
 //! Dependencies: `std` only.
 //!
 //! Constraints: only the table and heading shapes described in
-//! `docs/architecture.md` (DS-06) are understood, not general Markdown. HTML
+//! `docs/process.md` (PS-02) are understood, not general Markdown. HTML
 //! comments and fenced code blocks are ignored.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,27 +21,38 @@ use crate::scan::{is_digits, is_test_case_id, split_ids};
 
 /// Requirement definitions, relative to the repository root.
 const REQUIREMENTS: &str = "docs/requirements.md";
-/// Design sections, relative to the repository root.
+/// Design sections of the software, relative to the repository root.
 const ARCHITECTURE: &str = "docs/architecture.md";
+/// The process document: its requirements, design sections and records,
+/// relative to the repository root.
+const PROCESS: &str = "docs/process.md";
 /// Evidence, manual tests and milestones, relative to the repository root.
 const VERIFICATION: &str = "docs/verification.md";
-/// First letters of requirement IDs, as listed in DS-06.
-const REQUIREMENT_PREFIXES: [char; 6] = ['F', 'I', 'Q', 'D', 'R', 'T'];
-/// Digits in a requirement or design ID (`X-nn`, `DS-nn`), as used in DS-06.
+/// First letters of requirement IDs, as listed in PS-02.
+const REQUIREMENT_PREFIXES: [char; 5] = ['F', 'I', 'Q', 'T', PROCESS_PREFIX];
+/// First letter of the IDs that belong to the process document (PS-02).
+pub(crate) const PROCESS_PREFIX: char = 'P';
+/// Digits in a requirement or design ID (`X-nn`, `DS-nn`, `PS-nn`), as used in PS-02.
 const ID_DIGITS: usize = 2;
+/// Section of the process document that defines requirements.
+const PROCESS_REQUIREMENTS: &str = "Process requirements";
 /// Line that lists the milestones whose requirements must be complete.
 const FINISHED: &str = "Finished milestones:";
 
 /// One requirement row.
 pub(crate) struct Requirement {
+    /// Document that defines it, relative to the repository root.
+    pub(crate) file: &'static str,
     /// Requirement text as written, so `\|` stays escaped for the matrix.
     pub(crate) title: String,
     /// Milestone cell, such as `M1` or `later`.
     pub(crate) milestone: String,
 }
 
-/// One `DS-nn` section.
+/// One `DS-nn` or `PS-nn` section.
 pub(crate) struct Design {
+    /// Document of the section, relative to the repository root.
+    pub(crate) file: &'static str,
     /// GitHub anchor of the heading.
     pub(crate) anchor: String,
     /// Requirement IDs on the `Covers:` line.
@@ -50,7 +61,9 @@ pub(crate) struct Design {
 
 /// One row of the manual test case table.
 pub(crate) struct ManualCase {
-    /// `TC-nnn`, unique among manual cases.
+    /// Document that defines it, relative to the repository root.
+    pub(crate) file: &'static str,
+    /// `TC-nnn` or `PT-nnn`, unique among manual cases.
     pub(crate) id: String,
     /// Requirement or design IDs that the case checks.
     pub(crate) verifies: Vec<String>,
@@ -78,15 +91,21 @@ pub(crate) struct Docs {
 }
 
 impl Docs {
-    /// Reads and checks the three documents under `root`.
+    /// Reads and checks the four documents under `root`.
     ///
     /// Fails if one cannot be read or breaks a rule of its `read_` method.
     pub(crate) fn load(root: &Path) -> Result<Self, TraceError> {
         let mut docs = Self::default();
-        // Requirements first: the other documents refer to them.
-        docs.read_requirements(&read(root, REQUIREMENTS)?)?;
-        docs.read_architecture(&read(root, ARCHITECTURE)?)?;
-        docs.read_verification(&read(root, VERIFICATION)?)?;
+        let process = read(root, PROCESS)?;
+        // Requirements first and records last: each refers to the ones before.
+        docs.read_requirements(REQUIREMENTS, &read(root, REQUIREMENTS)?)?;
+        docs.read_requirements(PROCESS, &process)?;
+        docs.read_designs(ARCHITECTURE, &read(root, ARCHITECTURE)?)?;
+        docs.read_designs(PROCESS, &process)?;
+        let verification = read(root, VERIFICATION)?;
+        docs.read_records(VERIFICATION, &verification)?;
+        docs.read_records(PROCESS, &process)?;
+        docs.read_finished(&visible_lines(&verification))?;
         Ok(docs)
     }
 
@@ -99,63 +118,80 @@ impl Docs {
         }
     }
 
-    /// Reads the `ID | Requirement | Milestone` rows.
+    /// Reads the `ID | Requirement | Milestone` rows of the document `name`.
+    /// The process document holds them in one section, beside other tables.
     ///
-    /// Fails on a row or anchor that cannot be parsed, a bad milestone or a
-    /// duplicate ID.
-    fn read_requirements(&mut self, text: &str) -> Result<(), TraceError> {
-        let file = Path::new(REQUIREMENTS);
+    /// Fails on a row or anchor that cannot be parsed, a bad milestone, a
+    /// duplicate ID or an ID of the other document.
+    fn read_requirements(&mut self, name: &'static str, text: &str) -> Result<(), TraceError> {
         let lines = visible_lines(text);
-        let rows = checked_rows(&lines, file)?;
-        for TableRow { line, cells, .. } in rows {
-            let id = strip_anchor(cells[0]);
-            if !is_requirement_id(id) {
-                return Err(TraceError::at(file, line, format!("bad ID `{id}`")));
-            }
-            check_anchor(cells[0], id, file, line)?;
-            let &[_, title, milestone] = &cells[..] else {
-                return Err(TraceError::at(file, line, "expected three columns"));
-            };
-            if milestone != "later" && !is_milestone(milestone) {
-                let message = "milestone must be `M<digit>` or `later`";
-                return Err(TraceError::at(file, line, message));
-            }
-            let requirement = Requirement {
-                title: title.to_owned(),
-                milestone: milestone.to_owned(),
-            };
-            if self
-                .requirements
-                .insert(id.to_owned(), requirement)
-                .is_some()
-            {
-                return Err(TraceError::at(file, line, format!("duplicate ID `{id}`")));
+        for row in checked_rows(&lines, Path::new(name))? {
+            if name != PROCESS || row.section == PROCESS_REQUIREMENTS {
+                self.read_requirement(name, &row)?;
             }
         }
         Ok(())
     }
 
-    /// Reads the `## DS-nn Title` headings and their `Covers:` lines.
+    /// Reads one requirement row of the document `name`.
     ///
-    /// Fails on a `DS-` heading of another level or form, a duplicate ID, or a
-    /// missing or invalid `Covers:` line.
-    fn read_architecture(&mut self, text: &str) -> Result<(), TraceError> {
-        let file = Path::new(ARCHITECTURE);
+    /// Fails as listed for [`Self::read_requirements`].
+    fn read_requirement(&mut self, name: &'static str, row: &TableRow) -> Result<(), TraceError> {
+        let file = Path::new(name);
+        let line = row.line;
+        let id = strip_anchor(row.cells[0]);
+        if !is_requirement_id(id) {
+            return Err(TraceError::at(file, line, format!("bad ID `{id}`")));
+        }
+        check_home(id, name, line)?;
+        check_anchor(row.cells[0], id, file, line)?;
+        let &[_, title, milestone] = &row.cells[..] else {
+            return Err(TraceError::at(file, line, "expected three columns"));
+        };
+        if milestone != "later" && !is_milestone(milestone) {
+            let message = "milestone must be `M<digit>` or `later`";
+            return Err(TraceError::at(file, line, message));
+        }
+        let requirement = Requirement {
+            file: name,
+            title: title.to_owned(),
+            milestone: milestone.to_owned(),
+        };
+        if self
+            .requirements
+            .insert(id.to_owned(), requirement)
+            .is_some()
+        {
+            return Err(TraceError::at(file, line, format!("duplicate ID `{id}`")));
+        }
+        Ok(())
+    }
+
+    /// Reads the `## DS-nn Title` or `## PS-nn Title` headings and their `Covers:` lines.
+    ///
+    /// Fails on a `DS-` or `PS-` heading of another level or form, a duplicate ID,
+    /// an ID of the other document, or a missing or invalid `Covers:` line.
+    ///
+    /// `name` is the path of the document, relative to the repository root. It is
+    /// kept in each [`Design`] and named in errors.
+    fn read_designs(&mut self, name: &'static str, text: &str) -> Result<(), TraceError> {
+        let file = Path::new(name);
         let mut lines = visible_lines(text).into_iter().peekable();
         while let Some((line, heading)) = lines.next() {
             let title = heading.trim_start_matches('#');
             let level = heading.len() - title.len();
             let title = title.trim_start();
-            if level == 0 || !title.starts_with("DS-") {
+            if level == 0 || !(title.starts_with("DS-") || title.starts_with("PS-")) {
                 continue;
             }
             let id = title.split_whitespace().next().unwrap_or(title);
             if level != 2 || !is_design_id(id) {
-                let message = "a design heading has the form `## DS-nn Title`";
+                let message = "a design heading has the form `## DS-nn Title` or `## PS-nn Title`";
                 return Err(TraceError::at(file, line, message));
             }
+            check_home(id, name, line)?;
             let next = lines.find(|(_, l)| !l.trim().is_empty());
-            let covers = self.read_covers(next.as_ref(), line)?;
+            let covers = self.read_covers(file, next.as_ref(), line)?;
             if let Some((number, _)) = lines.peek().filter(|l| wraps(next.as_ref(), l)) {
                 return Err(TraceError::at(
                     file,
@@ -164,6 +200,7 @@ impl Docs {
                 ));
             }
             let design = Design {
+                file: name,
                 anchor: anchor(title),
                 covers,
             };
@@ -179,10 +216,10 @@ impl Docs {
     /// Fails if it is not a `Covers:` list of known requirements.
     fn read_covers(
         &self,
+        file: &Path,
         next: Option<&(usize, String)>,
         heading: usize,
     ) -> Result<Vec<String>, TraceError> {
-        let file = Path::new(ARCHITECTURE);
         let Some((line, list)) = next.and_then(|(n, l)| Some((*n, l.strip_prefix("Covers:")?)))
         else {
             return Err(TraceError::at(file, heading, "no `Covers:` line"));
@@ -196,25 +233,26 @@ impl Docs {
         }
     }
 
-    /// Reads the evidence table, the manual test cases and the milestones.
+    /// Reads the evidence table and the manual test cases of the document
+    /// `name`.
     ///
-    /// Fails on a row or anchor that cannot be parsed, an `ID` table in another
-    /// section, or a bad milestone line.
-    fn read_verification(&mut self, text: &str) -> Result<(), TraceError> {
-        let file = Path::new(VERIFICATION);
+    /// Fails on a row or anchor that cannot be parsed or an `ID` table in
+    /// another section.
+    fn read_records(&mut self, name: &'static str, text: &str) -> Result<(), TraceError> {
+        let file = Path::new(name);
         let lines = visible_lines(text);
-        let rows = checked_rows(&lines, file)?;
-        for row in rows {
+        for row in checked_rows(&lines, file)? {
             match row.section {
-                "Evidence" => self.read_evidence(&row)?,
-                "Manual test cases" => self.read_manual(&row)?,
+                "Evidence" => self.read_evidence(name, &row)?,
+                "Manual test cases" => self.read_manual(name, &row)?,
+                PROCESS_REQUIREMENTS if name == PROCESS => {}
                 _ => {
-                    let message = "`ID` table outside the evidence and manual test sections";
+                    let message = "`ID` table outside the sections that may hold one";
                     return Err(TraceError::at(file, row.line, message));
                 }
             }
         }
-        self.read_finished(&lines)
+        Ok(())
     }
 
     /// Reads the single `Finished milestones:` line.
@@ -261,14 +299,15 @@ impl Docs {
     /// Reads one `ID | Evidence | Result` row.
     ///
     /// Fails on an unknown ID, a missing cell or a bad result.
-    fn read_evidence(&mut self, row: &TableRow) -> Result<(), TraceError> {
-        let file = Path::new(VERIFICATION);
+    fn read_evidence(&mut self, name: &str, row: &TableRow) -> Result<(), TraceError> {
+        let file = Path::new(name);
         let line = row.line;
         let &[first, evidence, result] = &row.cells[..] else {
             return Err(TraceError::at(file, line, "expected three columns"));
         };
         let id = strip_anchor(first);
         self.known(id, file, line)?;
+        check_home(id, name, line)?;
         if evidence.is_empty() {
             return Err(TraceError::at(
                 file,
@@ -288,8 +327,8 @@ impl Docs {
     ///
     /// Fails on a bad or duplicate ID, an empty or unknown `Verifies` entry or
     /// a bad result.
-    fn read_manual(&mut self, row: &TableRow) -> Result<(), TraceError> {
-        let file = Path::new(VERIFICATION);
+    fn read_manual(&mut self, name: &'static str, row: &TableRow) -> Result<(), TraceError> {
+        let file = Path::new(name);
         let line = row.line;
         let &[first, _, verifies, result] = &row.cells[..] else {
             return Err(TraceError::at(file, line, "expected four columns"));
@@ -302,6 +341,7 @@ impl Docs {
                 format!("bad test case ID `{id}`"),
             ));
         }
+        check_home(id, name, line)?;
         check_anchor(first, id, file, line)?;
         if self.manual.iter().any(|case| case.id == id) {
             return Err(TraceError::at(file, line, format!("duplicate ID `{id}`")));
@@ -312,7 +352,9 @@ impl Docs {
         for target in &verifies {
             self.known(target, file, line)?;
         }
+        check_side(id, &verifies, file, line)?;
         self.manual.push(ManualCase {
+            file: name,
             id: id.to_owned(),
             verifies,
             passed: passed(result, file, line)?,
@@ -576,9 +618,41 @@ fn is_requirement_id(id: &str) -> bool {
     })
 }
 
-/// Whether `id` has the form `DS-nn`.
+/// Fails unless `id` is defined in the document it belongs to: process IDs in
+/// the process document, all others outside it.
+fn check_home(id: &str, name: &str, line: usize) -> Result<(), TraceError> {
+    if id.starts_with(PROCESS_PREFIX) == (name == PROCESS) {
+        return Ok(());
+    }
+    let message = format!("`{id}` belongs in another document; `P` IDs are in {PROCESS}");
+    Err(TraceError::at(Path::new(name), line, message))
+}
+
+/// Fails unless the test case `case` verifies only IDs of its own side: a `PT`
+/// case only process IDs, a `TC` case none of them.
+pub(crate) fn check_side(
+    case: &str,
+    verifies: &[String],
+    file: &Path,
+    line: usize,
+) -> Result<(), TraceError> {
+    let process = case.starts_with(PROCESS_PREFIX);
+    match verifies
+        .iter()
+        .find(|id| id.starts_with(PROCESS_PREFIX) != process)
+    {
+        Some(id) => {
+            let message = format!("`{case}` cannot verify `{id}`: one is of the process");
+            Err(TraceError::at(file, line, message))
+        }
+        None => Ok(()),
+    }
+}
+
+/// Whether `id` has the form `DS-nn` or `PS-nn`.
 fn is_design_id(id: &str) -> bool {
     id.strip_prefix("DS-")
+        .or_else(|| id.strip_prefix("PS-"))
         .is_some_and(|n| is_digits(n, ID_DIGITS))
 }
 

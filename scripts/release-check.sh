@@ -25,7 +25,7 @@ readonly FUZZ_SECONDS=60
 
 bash scripts/ci.sh
 
-# Q-03: an explicit --target keeps the sanitizer out of build scripts and
+# P-10: an explicit --target keeps the sanitizer out of build scripts and
 # procedural macros. Doc tests are compiled by rustdoc, which needs the flag too.
 RUSTFLAGS="-Zsanitizer=address" RUSTDOCFLAGS="-Zsanitizer=address" \
   cargo +nightly test --workspace --locked --target x86_64-unknown-linux-gnu
@@ -34,7 +34,7 @@ for target in engine_receive wire_decode; do
   cargo +nightly fuzz run "${target}" -- "-max_total_time=${FUZZ_SECONDS}"
 done
 
-# Q-05: every dependency with its license.
+# P-11: every dependency with its license.
 cargo deny list
 cargo deny --manifest-path fuzz/Cargo.toml list
 
