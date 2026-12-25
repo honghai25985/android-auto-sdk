@@ -2,7 +2,7 @@
 
 A portable software development kit (SDK), written in Rust, for the head-unit side of Android Auto projection. A head unit is the in-car device that shows the phone's projected screen. It is for developers who want to add a projection session to their platform through adapters.
 
-**Status:** early development. The SDK cannot show a projection yet. It runs a session up to service discovery and reconnects after failures, tested against a fake phone only. With one phone model it has switched the phone to accessory mode over USB; no data has been exchanged with a real phone yet. To try it, see [Running the example application](docs/running.md).
+**Status:** early development. The SDK cannot show a projection yet. It runs a session up to service discovery and reconnects after failures, tested against a fake phone only. With one phone model it has switched the phone to accessory mode over USB and exchanged data up to the version response; authentication has not completed with a real phone, for lack of a trusted certificate. To try it, see [Running the example application](docs/running.md).
 
 > [!IMPORTANT]
 > - This project is **unofficial and uncertified**. It is not affiliated with or endorsed by Google.
@@ -19,15 +19,15 @@ A portable software development kit (SDK), written in Rust, for the head-unit si
 
 ## Prerequisites
 
-A host that is set up with the [setup guide](setup/README.md): either a Docker image or a direct installation on Ubuntu 26.04.
+A host that is set up with the [setup guide](docs/setup.md): either a Docker image or a direct installation on Ubuntu 26.04.
 
 ## Assumptions
 
-The commands in this document run on Linux x86_64. See the [setup guide](setup/README.md#assumptions) for the tested versions.
+The commands in this document run on Linux x86_64. See the [setup guide](docs/setup.md#assumptions) for the tested versions.
 
 ## Build and test
 
-Run these commands in the repository root, on the host or in the [development container](setup/README.md#use-the-docker-image). None of them needs a phone.
+Run these commands in the repository root, on the host or in the [development container](docs/setup.md#use-the-docker-image). None of them needs a phone.
 
 1. Build the workspace:
 
@@ -59,7 +59,7 @@ Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
 
 ## Related documents
 
-- [Setup guide](setup/README.md): development image and host installation
+- [Setup guide](docs/setup.md): development image and host installation
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Verification](docs/verification.md)

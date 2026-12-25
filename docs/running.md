@@ -10,6 +10,7 @@ The session has no video, audio or touch yet: it authenticates the head unit, an
 
 - [Prerequisites](#prerequisites)
 - [Assumptions](#assumptions)
+- [Get and build the code](#get-and-build-the-code)
 - [Run against the fake phone](#run-against-the-fake-phone)
 - [Run with a phone](#run-with-a-phone)
 - [What the application prints](#what-the-application-prints)
@@ -20,7 +21,7 @@ The session has no video, audio or touch yet: it authenticates the head unit, an
 
 ## Prerequisites
 
-- A host or development container that builds the repository, from the [setup guide](../setup/README.md).
+- A host or development container with the tools that build the repository: Git and the Rust toolchain. Either follow the [setup guide](setup.md), which also offers a ready-made container, or install Git and [Rust](https://www.rust-lang.org/tools/install) yourself. No prior knowledge of the Rust language is needed to follow this guide.
 - For the fake phone: the `openssl` command, to make a throwaway certificate.
 - For a real phone: a head unit certificate and private key in PEM format that you are allowed to use. The project provides none and no tool to obtain one.
 - For a real phone over USB: access to the phone, as in [USB setup](usb-setup.md).
@@ -29,7 +30,29 @@ The session has no video, audio or touch yet: it authenticates the head unit, an
 
 - The computer runs Linux.
 - The fake phone procedure was run with OpenSSL 3.0.13 on Linux Mint 22.3.
-- The application has not held a session with a real phone ([TC-901](verification.md#manual-test-cases) is `not run`).
+- The application has run against one real phone over USB with a certificate it does not trust ([TC-902 and TC-903](verification.md#manual-test-cases)). Accessory mode, the USB transport and reconnection worked; authentication did not. No authenticated session with a real phone has been held, so [TC-901](verification.md#manual-test-cases) is still `not run`.
+
+## Get and build the code
+
+This downloads the source code and compiles the two programs used in this guide: the example application (`aa-example`) and the fake phone (`aa-fake-phone`). Building downloads the project's dependencies on the first run, so it needs network access and can take a few minutes.
+
+1. Clone the repository and prepare the tools, with [Install on the host](setup.md#install-on-the-host) or [Use the Docker image](setup.md#use-the-docker-image) in the setup guide. Both end with the repository as your current directory; run every other command in this guide from there.
+
+2. Build both programs:
+
+   ```bash
+   cargo build --workspace
+   ```
+
+   `cargo` is Rust's build tool; `--workspace` builds every program and library in the repository, not only these two.
+
+3. Check that it finished without an error. The last line names the duration, such as:
+
+   ```text
+   Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.17s
+   ```
+
+   The compiled programs are at `target/debug/aa-example` and `target/debug/aa-fake-phone`. The commands in this guide run them with `cargo run`, which rebuilds only what changed since the last build, so a separate build step is not needed again.
 
 ## Run against the fake phone
 
@@ -133,9 +156,9 @@ The application gives up after the last two messages, because connecting again w
 
 ## Need to Confirm
 
-1. Whether a real phone holds a session with this application. Run [Run with a phone](#run-with-a-phone) with a phone and your certificate.
+1. Whether a real phone holds an authenticated session with this application, given a certificate it trusts. With a self-signed certificate made for testing only, one real phone entered accessory mode and exchanged the version messages, but the phone's Android Auto app refused the TLS handshake and showed "Communication error -7". No certificate trusted by a real phone was available to try further. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
 2. Whether resetting the phone over USB clears a failed session. No reset was tried with a phone. Cause a failure and check that a new session starts. If the phone cannot be opened after the reset, the application resets it again on each attempt; unplug the phone then.
-3. Whether a session starts again after unplugging and reconnecting the cable ([TC-901](verification.md#manual-test-cases)).
+3. Whether an authenticated session starts again after unplugging and reconnecting the cable ([TC-901](verification.md#manual-test-cases)). This needs a certificate a real phone trusts, which TC-903 did not have.
 4. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
 5. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
 

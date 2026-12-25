@@ -52,7 +52,7 @@ To run another command, add it at the end, for example `aa-sdk-dev cargo test --
 
 Run the container from a clone, not from a Git worktree: the credential check needs the repository data, which a worktree keeps elsewhere.
 
-The image does not hold the tools of the [release checks](../docs/verification.md#release-checks).
+The image does not hold the tools of the [release checks](verification.md#release-checks).
 
 ## Install on the host
 
@@ -100,5 +100,5 @@ The image does not hold the tools of the [release checks](../docs/verification.m
 ## Related documents
 
 - [Project overview](../README.md)
-- [Verification](../docs/verification.md)
-- [USB setup](../docs/usb-setup.md): USB access rights for a phone
+- [Verification](verification.md)
+- [USB setup](usb-setup.md): USB access rights for a phone
