@@ -1,8 +1,8 @@
-//! The session state machine: version, TLS handshake, authentication and
-//! service discovery.
+//! The session state machine: version, TLS handshake, authentication, service
+//! discovery and the channels.
 //!
-//! Responsibilities: the order of the session steps, the events to report and
-//! their limit.
+//! Responsibilities: the order of the session steps, which channels are open,
+//! the events to report and their limits.
 //!
 //! Does not own: I/O, the transport, reading a clock, cryptography (see
 //! [`Tls`]), the send queue (`transmit`), the deadlines (`liveness`) or the
@@ -18,14 +18,17 @@
 //! `livi-aa-proto/proto/control.proto`) and aasdk at `046b3b3`.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::fmt;
 use std::time::Instant;
 
 use prost::Message as _;
 
 use crate::liveness::Liveness;
-use crate::messages::{ServiceDiscoveryResponse, ServiceEntry};
+use crate::messages::{
+    ChannelOpenRequest, ChannelOpenResponse, ServiceDiscoveryResponse, ServiceEntry,
+};
 use crate::transmit::SendQueue;
-use crate::wire::{Assembler, FLAG_ENCRYPTED, Frame, FrameDecoder, Message};
+use crate::wire::{Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, Frame, FrameDecoder, Message};
 use crate::{CoreError, HeadUnit, Limits, Tls, TlsError};
 
 /// Channel of the session's own messages (LIVI, aasdk; unverified).
@@ -42,6 +45,12 @@ const AUTH_COMPLETE: u16 = 4;
 const DISCOVERY_REQUEST: u16 = 5;
 /// Message ID of the service discovery response (LIVI; unverified).
 const DISCOVERY_RESPONSE: u16 = 6;
+/// Message ID of a channel open request (LIVI; unverified).
+const CHANNEL_OPEN_REQUEST: u16 = 7;
+/// Message ID of a channel open response (LIVI; unverified).
+const CHANNEL_OPEN_RESPONSE: u16 = 8;
+/// Channel open status of success (LIVI; unverified).
+const STATUS_SUCCESS: i32 = 0;
 /// Protocol version the SDK asks for (LIVI; unverified).
 const VERSION_MAJOR: u16 = 6;
 /// Minor part of the requested version (LIVI; unverified).
@@ -52,10 +61,13 @@ const VERSION_INCOMPATIBLE: u16 = 0xFFFF;
 /// success (LIVI; unverified).
 const AUTH_OK: [u8; 2] = [0x08, 0x00];
 
-/// Something the engine reports. Owns its data; holds no payload bytes.
+/// Something the engine reports. Owns its data.
 ///
-/// Satisfies: F-04, F-05, DS-09
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `Debug` prints the length of a message body, never its bytes, so that a
+/// log of events holds no audio, video or personal data.
+///
+/// Satisfies: F-03, F-04, F-05, Q-04, DS-09
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event {
     /// The phone accepted the version request.
@@ -69,6 +81,20 @@ pub enum Event {
     Authenticated,
     /// The phone asked for the services and the answer was queued.
     ServicesAdvertised,
+    /// The phone opened the channel of a service.
+    ChannelOpened {
+        /// Number of the channel and of the service.
+        channel: u8,
+    },
+    /// A message for the service of an open channel.
+    Message {
+        /// Channel it arrived on.
+        channel: u8,
+        /// Message ID, of the service's own numbering.
+        id: u16,
+        /// Bytes after the ID, untrusted.
+        body: Vec<u8>,
+    },
     /// A message that the engine does not handle yet was ignored.
     Unhandled {
         /// Channel it arrived on.
@@ -81,6 +107,71 @@ pub enum Event {
     /// The session ended. It is the last event.
     Closed(CloseReason),
 }
+
+impl fmt::Debug for Event {
+    /// Writes the event without the bytes of a message body.
+    ///
+    /// # Errors
+    ///
+    /// Those of the formatter.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::VersionAgreed { major, minor } => f
+                .debug_struct("VersionAgreed")
+                .field("major", major)
+                .field("minor", minor)
+                .finish(),
+            Self::Authenticated => f.write_str("Authenticated"),
+            Self::ServicesAdvertised => f.write_str("ServicesAdvertised"),
+            Self::ChannelOpened { channel } => f
+                .debug_struct("ChannelOpened")
+                .field("channel", channel)
+                .finish(),
+            Self::Message { channel, id, body } => f
+                .debug_struct("Message")
+                .field("channel", channel)
+                .field("id", id)
+                .field("len", &body.len())
+                .finish(),
+            Self::Unhandled { channel, id, len } => f
+                .debug_struct("Unhandled")
+                .field("channel", channel)
+                .field("id", id)
+                .field("len", len)
+                .finish(),
+            Self::Closed(reason) => f.debug_tuple("Closed").field(reason).finish(),
+        }
+    }
+}
+
+/// Why [`Engine::send_message`] did not queue a message.
+///
+/// Satisfies: F-03, DS-09
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SendError {
+    /// The phone has not opened the channel.
+    ChannelNotOpen,
+    /// The session ended, possibly because of this message: see the last
+    /// [`Event::Closed`].
+    Closed,
+}
+
+impl fmt::Display for SendError {
+    /// Writes what went wrong.
+    ///
+    /// # Errors
+    ///
+    /// Those of the formatter.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ChannelNotOpen => "the channel is not open",
+            Self::Closed => "the session is closed",
+        })
+    }
+}
+
+impl std::error::Error for SendError {}
 
 /// Why a session ended. Holds no payload bytes.
 ///
@@ -106,8 +197,8 @@ pub enum CloseReason {
         /// Message ID.
         id: u16,
     },
-    /// Events or frames to send passed their limit, because the caller did
-    /// not poll them.
+    /// Events, their message bytes or frames to send passed their limit,
+    /// because the caller did not poll them or sent too much.
     Overflow,
     /// The phone did not act in time.
     Timeout,
@@ -195,6 +286,10 @@ pub struct Engine {
     liveness: Liveness,
     /// Events that wait to be polled.
     events: VecDeque<Event>,
+    /// Sum of the message body lengths in `events`.
+    event_bytes: usize,
+    /// The channels that the phone opened.
+    open_channels: BTreeSet<u8>,
 }
 
 impl Engine {
@@ -218,6 +313,8 @@ impl Engine {
             head_unit,
             liveness: Liveness::new(now),
             events: VecDeque::new(),
+            event_bytes: 0,
+            open_channels: BTreeSet::new(),
         };
         let mut version = VERSION_MAJOR.to_be_bytes().to_vec();
         version.extend_from_slice(&VERSION_MINOR.to_be_bytes());
@@ -283,7 +380,39 @@ impl Engine {
     ///
     /// Satisfies: F-05, DS-09
     pub fn poll_event(&mut self) -> Option<Event> {
-        self.events.pop_front()
+        let event = self.events.pop_front()?;
+        if let Event::Message { body, .. } = &event {
+            self.event_bytes -= body.len();
+        }
+        Some(event)
+    }
+
+    /// Queues the message `id` with `body` for the service of `channel`,
+    /// encrypted and split into frames. Collect them with
+    /// [`poll_transmit`](Self::poll_transmit). May allocate; never blocks.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::ChannelNotOpen`] before the phone opened `channel`.
+    /// [`SendError::Closed`] after the session ended, and if this message ends
+    /// it, because it passes [`Limits::max_pending_transmit_bytes`] or cannot
+    /// be encrypted.
+    ///
+    /// Satisfies: F-03, Q-02, DS-09
+    pub fn send_message(&mut self, channel: u8, id: u16, body: &[u8]) -> Result<(), SendError> {
+        if self.state == State::Closed {
+            return Err(SendError::Closed);
+        }
+        if !self.open_channels.contains(&channel) {
+            return Err(SendError::ChannelNotOpen);
+        }
+        let tls = self.tls.as_mut();
+        self.transmit
+            .push_encrypted(tls, channel, 0, id, body)
+            .map_err(|reason| {
+                self.close(reason);
+                SendError::Closed
+            })
     }
 
     /// Buffers `bytes` and handles the frames they complete.
@@ -328,7 +457,7 @@ impl Engine {
             frame.payload = plaintext;
         }
         match self.assembler.push(frame).map_err(CloseReason::Protocol)? {
-            Some(message) => self.handle_message(&message),
+            Some(message) => self.handle_message(message),
             None => Ok(()),
         }
     }
@@ -338,26 +467,30 @@ impl Engine {
     /// # Errors
     ///
     /// The reason to close the session.
-    fn handle_message(&mut self, message: &Message) -> Result<(), CloseReason> {
+    fn handle_message(&mut self, message: Message) -> Result<(), CloseReason> {
         let Message {
-            channel, id, body, ..
+            channel,
+            flags,
+            id,
+            body,
         } = message;
-        let (channel, id) = (*channel, *id);
         match (self.state, channel, id) {
-            (State::Version, CONTROL_CHANNEL, VERSION_RESPONSE) => self.on_version(body),
-            (State::Handshake, CONTROL_CHANNEL, TLS_HANDSHAKE) => self.on_handshake(body),
+            (State::Version, CONTROL_CHANNEL, VERSION_RESPONSE) => self.on_version(&body),
+            (State::Handshake, CONTROL_CHANNEL, TLS_HANDSHAKE) => self.on_handshake(&body),
             (State::Discovery, CONTROL_CHANNEL, DISCOVERY_REQUEST) => self.on_discovery(),
             (State::Running, CONTROL_CHANNEL, DISCOVERY_REQUEST) => {
                 Err(CloseReason::UnexpectedMessage { channel, id })
             }
-            (State::Discovery | State::Running, ..) => {
-                self.report(Event::Unhandled {
-                    channel,
-                    id,
-                    len: body.len(),
-                });
+            (State::Discovery | State::Running, CONTROL_CHANNEL, _) => {
+                self.ignore(channel, id, body.len());
                 Ok(())
             }
+            (State::Running, ..) => self.on_channel_message(Message {
+                channel,
+                flags,
+                id,
+                body,
+            }),
             _ => Err(CloseReason::UnexpectedMessage { channel, id }),
         }
     }
@@ -453,6 +586,78 @@ impl Engine {
         Ok(())
     }
 
+    /// Handles a message on a channel other than the control channel: the
+    /// request that opens it, or a message for its service.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn on_channel_message(&mut self, message: Message) -> Result<(), CloseReason> {
+        let Message {
+            channel,
+            flags,
+            id,
+            body,
+        } = message;
+        // The control flag tells control messages from those of the service,
+        // whose IDs overlap.
+        let control = flags & FLAG_CONTROL != 0;
+        let open = self.open_channels.contains(&channel);
+        match (open, control, id) {
+            (false, true, CHANNEL_OPEN_REQUEST) => self.on_channel_open(channel, &body),
+            (false, ..) | (true, true, CHANNEL_OPEN_REQUEST) => {
+                Err(CloseReason::UnexpectedMessage { channel, id })
+            }
+            (true, true, _) => {
+                self.ignore(channel, id, body.len());
+                Ok(())
+            }
+            (true, false, _) => {
+                self.report(Event::Message { channel, id, body });
+                Ok(())
+            }
+        }
+    }
+
+    /// Opens `channel` if the request names its registered service.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn on_channel_open(&mut self, channel: u8, body: &[u8]) -> Result<(), CloseReason> {
+        let request = ChannelOpenRequest::decode(body).map_err(|_| {
+            CloseReason::Protocol(CoreError::MalformedMessage {
+                id: CHANNEL_OPEN_REQUEST,
+            })
+        })?;
+        let registered = self.head_unit.services.iter().any(|s| s.id == channel);
+        if !registered || request.service_id != i32::from(channel) {
+            return Err(CloseReason::UnexpectedMessage {
+                channel,
+                id: CHANNEL_OPEN_REQUEST,
+            });
+        }
+        let response = ChannelOpenResponse {
+            status: STATUS_SUCCESS,
+        };
+        let tls = self.tls.as_mut();
+        self.transmit.push_encrypted(
+            tls,
+            channel,
+            FLAG_CONTROL,
+            CHANNEL_OPEN_RESPONSE,
+            &response.encode_to_vec(),
+        )?;
+        self.open_channels.insert(channel);
+        self.report(Event::ChannelOpened { channel });
+        Ok(())
+    }
+
+    /// Reports a message that is not handled.
+    fn ignore(&mut self, channel: u8, id: u16, len: usize) {
+        self.report(Event::Unhandled { channel, id, len });
+    }
+
     /// Queues an unencrypted control message.
     ///
     /// # Errors
@@ -475,9 +680,15 @@ impl Engine {
 
     /// Queues `event`, or closes the session if the queue is full.
     fn report(&mut self, event: Event) {
-        if self.events.len() >= self.limits.max_pending_events {
+        let bytes = match &event {
+            Event::Message { body, .. } => body.len(),
+            _ => 0,
+        };
+        let free = self.limits.max_pending_event_bytes - self.event_bytes;
+        if self.events.len() >= self.limits.max_pending_events || bytes > free {
             self.close(CloseReason::Overflow);
         } else {
+            self.event_bytes += bytes;
             self.events.push_back(event);
         }
     }

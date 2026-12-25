@@ -62,9 +62,9 @@ pub(crate) struct ServiceEntry {
 
 /// The phone asks to open a channel.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct ChannelOpenRequest {
     /// Priority of the channel.
+    #[allow(dead_code, reason = "the engine does not schedule by priority")]
     #[prost(sint32, required, tag = "1")]
     pub(crate) priority: i32,
     /// Service to open.
@@ -74,7 +74,6 @@ pub(crate) struct ChannelOpenRequest {
 
 /// Answer to a channel open request.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct ChannelOpenResponse {
     /// 0 for success.
     #[prost(int32, required, tag = "1")]

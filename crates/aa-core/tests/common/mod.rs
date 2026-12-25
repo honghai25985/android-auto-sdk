@@ -73,10 +73,10 @@ pub const VERSION_OK: [u8; 12] = [0, 0x03, 0, 8, 0, 2, 0, 6, 0, 1, 0, 0];
 /// TLS data that ends the fake handshake.
 pub const HANDSHAKE_DONE: [u8; 10] = [0, 0x03, 0, 6, 0, 3, b'd', b'o', b'n', b'e'];
 /// Encrypted message on channel 0 with ID 9, which is not handled, and a byte.
-#[allow(dead_code, reason = "not used by the discovery tests")]
+#[allow(dead_code, reason = "not used by every test file")]
 pub const ENCRYPTED_ID_9: [u8; 8] = [0, 0x0B, 0, 4, b'E', 0, 9, 9];
 /// Encrypted service discovery request without a body.
-#[allow(dead_code, reason = "not used by the session tests")]
+#[allow(dead_code, reason = "not used by every test file")]
 pub const DISCOVERY_REQUEST: [u8; 7] = [0, 0x0B, 0, 3, b'E', 0, 5];
 
 /// Returns the current time. Tests that do not measure time pass it on.
@@ -85,7 +85,7 @@ pub fn now() -> Instant {
 }
 
 /// Returns an engine over [`FakeTls`].
-#[allow(dead_code, reason = "not used by the discovery tests")]
+#[allow(dead_code, reason = "not used by every test file")]
 pub fn engine_with(limits: Limits) -> Engine {
     engine_at(limits, HeadUnit::default(), now())
 }
@@ -107,7 +107,7 @@ pub fn events(engine: &mut Engine) -> Vec<Event> {
 
 /// Returns an engine that has sent authentication complete, with its queues
 /// emptied.
-#[allow(dead_code, reason = "not used by the discovery tests")]
+#[allow(dead_code, reason = "not used by every test file")]
 pub fn authenticated(limits: Limits) -> Engine {
     let mut engine = engine_with(limits);
     engine.receive(&VERSION_OK, now());
