@@ -153,7 +153,7 @@ The fake phone uses the channels of the example application, sends the one pictu
 
 `xvimagesink` and `ximagesink` are in the `gstreamer1.0-x` package, and `glimagesink` is in `gstreamer1.0-gl`. A sink that needs a user interface loop of its own, such as `gtksink`, does not work: the application runs none.
 
-The pictures that the window cannot decode in time are not skipped. If more than 4 MiB wait, or the stream cannot be decoded, the application ends the session, and the next session starts a new stream.
+The pictures that the window cannot decode in time are not skipped. If more than 4 MiB wait, or the stream cannot be decoded, the application ends the session, and the next session starts a new stream. After three such sessions in a row it stops: the window could not keep up with, or could not decode, the video. A minute of video without such a failure starts the count again.
 
 ## What the application prints
 
@@ -185,6 +185,7 @@ The exit status is 0 after Enter, 1 for a failure and 2 for a wrong command line
 | A message about the certificate or private key | A file holds no usable PEM data. | Check the format of both files. |
 | `the phone rejects the protocol version (...)` | The phone does not accept version 6.1. | Report the phone model and the version. |
 | `the video output ended: ...` | The window could not open, or was closed | Check the sink name and the graphical session |
+| `..., in 3 sessions in a row; ...` | The window could not keep up with, or could not decode, the video | Run on a faster machine, or check the video stream |
 | `this build has no window; ...` | `--sink` was given without the `gstreamer` feature | Build with the feature |
 | `TLS failed before the phone accepted: ...` | TLS failed twice in a row and no session had started. The phone may refuse the certificate. | Check that the certificate and key belong together and are accepted by phones. |
 
@@ -202,7 +203,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 2. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
 3. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
 4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The certificate used for [TC-901 and TC-904](verification.md#manual-test-cases) was borrowed by the developer for that check only; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
-5. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. One run took touch in the window ([TC-906](verification.md#tc-906)), but its sink and input device are not recorded. Check each sink with its input device.
+5. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. Touch worked in the window in one run on a desktop ([TC-906](verification.md#tc-906)), whose sink and input device are not recorded, and in one on a Raspberry Pi 4B with a touchscreen and `xvimagesink` ([TC-907](verification.md#tc-907)). Check each sink with its input device.
 6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
 7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
 

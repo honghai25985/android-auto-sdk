@@ -99,7 +99,7 @@ The `run` command of `aa-example` holds a session with the fake phone over TCP a
 
 The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. A whole session, from the version request to the goodbye, also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. The fake phone also serves over TCP, and there the runner starts a new session with real TLS after a disconnect, a broken frame, silence and a goodbye. I-05 covers only that fake phone, not session replay. With a real phone, authentication succeeds with a certificate it trusts ([TC-904](#tc-904)).
 
-The F-06 status covers that the discovery response lists only registered services, and the descriptors of the video, touch, sensor, audio and microphone services. The audio and microphone services are a known exception to F-06, accepted by the developer: they are offered because openauto and LIVI always offer them, but the audio is dropped and nothing is recorded ([#40](https://github.com/honghai25985/android-auto-sdk/issues/40), [#39](https://github.com/honghai25985/android-auto-sdk/issues/39)). The focus answers are tested the same way and are not counted for F-11, because no audio is delivered. The F-08 status covers the video channel messages against hand-written bytes and a stand-in for TLS; it does not cover a decoder. A real phone's screen was shown once ([TC-905](#tc-905)). The F-09 and F-10 status covers the input and sensor messages the same way; a real phone has taken touch once ([TC-906](#tc-906)); no sensor use with a phone or a touchscreen is recorded. The audio, microphone and focus messages are tested against hand-written bytes only. Video data and a touch also cross a whole session with real TLS against `aa-fake-phone` (TC-191). The `GStreamer` adapter decodes a test clip and returns a press sent from its sink, without a window; touch on a real window has been tried by hand once, with an unrecorded input device ([TC-906](#tc-906)). The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. With a real phone, reconnection after a lost link ([TC-902](#tc-902)) and after a physical USB unplug and replug ([TC-901](#tc-901)) both work, without a restart of the host application.
+The F-06 status covers that the discovery response lists only registered services, and the descriptors of the video, touch, sensor, audio and microphone services. The audio and microphone services are a known exception to F-06, accepted by the developer: they are offered because openauto and LIVI always offer them, but the audio is dropped and nothing is recorded ([#40](https://github.com/honghai25985/android-auto-sdk/issues/40), [#39](https://github.com/honghai25985/android-auto-sdk/issues/39)). The focus answers are tested the same way and are not counted for F-11, because no audio is delivered. The F-08 status covers the video channel messages against hand-written bytes and a stand-in for TLS; it does not cover a decoder. A real phone's screen was shown on a desktop ([TC-905](#tc-905)) and on a Raspberry Pi 4B ([TC-907](#tc-907)). The F-09 and F-10 status covers the input and sensor messages the same way; a real phone has taken touch ([TC-906](#tc-906) and [TC-907](#tc-907)); no sensor use with a phone is recorded. The audio, microphone and focus messages are tested against hand-written bytes only. Video data and a touch also cross a whole session with real TLS against `aa-fake-phone` (TC-191). The `GStreamer` adapter decodes a test clip and returns a press sent from its sink, without a window; touch on a real window has been tried by hand with an unrecorded input device ([TC-906](#tc-906)) and with a touchscreen ([TC-907](#tc-907)). The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. With a real phone, reconnection after a lost link ([TC-902](#tc-902)) and after a physical USB unplug and replug ([TC-901](#tc-901)) both work, without a restart of the host application.
 
 The F-18 status covers, with a real phone, that the SDK does not authenticate a session the phone's Android Auto app refuses, and still ends it cleanly ([TC-902](#tc-902) and [TC-903](#tc-903)).
 
@@ -117,7 +117,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 |---|---|---|
 | I-01 | Review: the SDK is a Rust API only, with no C or C++ API, and its crates have version 0.2.0. `scripts/release-check.sh` compares the API with the latest release tag. | pass |
 | I-02 | Review of the public items of `aa-core`, `aa-platform`, `aa-adapter-tcp`, `aa-adapter-usb`, `aa-adapter-gstreamer` and `aa-runtime`: ownership, thread safety, blocking and cancellation are stated or follow from the type. `aa-core` reports owned events that the caller polls. The callbacks are the methods of the `Host` trait of `aa-runtime`, which `run` calls on its own thread. | pass |
-| I-03 | `scripts/release-check.sh` built the workspace for x86_64 and cross-compiled it for `aarch64-unknown-linux-gnu`. A manual `file target/aarch64-unknown-linux-gnu/debug/aa-example` reported an ARM aarch64 executable; no script checks this. Nothing ran on ARM64 hardware. | pass |
+| I-03 | `scripts/release-check.sh` built the workspace for x86_64 and cross-compiled it for `aarch64-unknown-linux-gnu`. A manual `file target/aarch64-unknown-linux-gnu/debug/aa-example` reported an ARM aarch64 executable; no script checks this. No script runs anything on ARM64 hardware; the example application was built and run by hand on a Raspberry Pi 4B ([TC-907](#tc-907)). | pass |
 | I-04 | `scripts/check-core-deps.sh`: the normal dependencies of `aa-core`, for all targets and features, are `prost` and the crates it needs. None is an OS, board, multimedia or GUI crate. | pass |
 | I-06 | `cargo +1.94 build --workspace --all-features --offline --locked` into an empty target directory, after `cargo fetch --locked`. The network stayed connected; `--offline` stops cargo from using it. | pass |
 | Q-03 | `scripts/release-check.sh`: all workspace tests, including documentation tests, passed under AddressSanitizer with leak detection on the nightly toolchain, and 60 s fuzz runs of `engine_receive` and `wire_decode` found no error. Scope: AddressSanitizer finds memory errors and leaks, not every kind of undefined behavior. No other sanitizer and no Miri ran, the standard library was not instrumented, and no test used a USB device. The workspace forbids `unsafe` code; dependencies contain some. | pass |
@@ -139,6 +139,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-904"></a>TC-904 | Run `aa-example run` against a real phone over USB, with a certificate the phone's Android Auto app trusts, until it is stopped. | F-05, F-07 | pass |
 | <a id="tc-905"></a>TC-905 | Run `aa-example run`, built with the `gstreamer` feature, against a real phone over USB with a certificate it trusts. The Android Auto screen of the phone appears in the window. | F-08 | pass |
 | <a id="tc-906"></a>TC-906 | In a run as in TC-905, drag the map and touch buttons in the window. The phone reacts. | F-09 | pass |
+| <a id="tc-907"></a>TC-907 | Run `aa-example run`, built on a Raspberry Pi 4B with the `gstreamer` feature, against a real phone, with a touchscreen. The Android Auto screen appears, and touch and two-finger zoom react. | F-08, F-09 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -183,6 +184,15 @@ TC-905 record. The developer ran `aa-example run`, built with the `gstreamer` fe
 | Touch | In a later report of the developer, dragging Google Maps and touching buttons worked ([TC-906](#tc-906)). The input device was not recorded |
 | Conclusion | The phone accepts the services and projects (F-08) and takes touch (F-09). Both changes were made together, so which of them the phone needed is not known |
 
+TC-907 record. The developer built and ran the application on a Raspberry Pi 4B running Debian 13 with the labwc compositor:
+
+| Item | Value |
+|---|---|
+| Observed | The application showed the phone's screen, and the touchscreen worked. Pinching zoomed the map, but not around the point between the two fingers ([#43](https://github.com/honghai25985/android-auto-sdk/issues/43)) |
+| Touch positions | The positions that `xvimagesink` received looked correct to the developer, but not smooth. In GStreamer 1.26.2, the event loop of `sys/xvimage/xvimagesink.c` reads input every 50 ms ([#44](https://github.com/honghai25985/android-auto-sdk/issues/44)) |
+| Video | Looked fairly smooth; not measured. It is decoded in software |
+| Phone model, Android and Android Auto versions | Not recorded |
+
 ### First run with services
 
 The developer ran `aa-example run` with the `gstreamer` feature against the same phone as [TC-900](#tc-900), with a certificate the phone trusts. The application offered video, touch and sensors, but no audio and no video margins.
@@ -197,7 +207,7 @@ The developer ran `aa-example run` with the `gstreamer` feature against the same
 
 A milestone is listed here after each of its requirements meets these conditions: design, and either code with a test or recorded evidence; no manual test case is open or failed, and no evidence has failed.
 
-Finished milestones: M1, M2
+Finished milestones: M1, M2, M3
 
 ## Need to Confirm
 
