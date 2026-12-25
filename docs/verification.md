@@ -237,6 +237,7 @@ TC-931 record. The same phone and computer as [TC-915](#tc-915), with the applic
 | Item | Value |
 |---|---|
 | Next session | Started without an error in two runs; video again **5.0 s** and **8.2 s** after the session ended |
+| After the last run | `lsusb` still listed the phone in accessory mode **17 minutes** later |
 
 TC-930 record. The same phone and computer as [TC-915](#tc-915), with the application changed to offer the five sensors and to print each request:
 
