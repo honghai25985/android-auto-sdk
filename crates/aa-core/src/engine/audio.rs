@@ -172,7 +172,7 @@ impl Engine {
                 let request: MicrophoneRequest = decode(id, body)?;
                 return self.on_microphone_request(channel, request.open);
             }
-            STOP => self.close_microphone(),
+            STOP => self.close_microphone(channel),
             // The phone counts what it got; nothing waits for that.
             ACK => {}
             _ => self.ignore(channel, id, body.len()),
@@ -193,7 +193,7 @@ impl Engine {
         };
         self.send_service(channel, MICROPHONE_RESPONSE, &response.encode_to_vec())?;
         if !open {
-            self.close_microphone();
+            self.close_microphone(channel);
         } else if self.services.microphone.is_none() {
             let start = MediaStart {
                 session_id: MICROPHONE_SESSION,
@@ -206,9 +206,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Tells the caller that the microphone is closed, if it was open.
-    fn close_microphone(&mut self) {
-        if let Some(channel) = self.services.microphone.take() {
+    /// Tells the caller that the microphone of `channel` is closed, if it was
+    /// open.
+    fn close_microphone(&mut self, channel: u8) {
+        if self.services.microphone == Some(channel) {
+            self.services.microphone = None;
             self.report(Event::MicrophoneClosed { channel });
         }
     }

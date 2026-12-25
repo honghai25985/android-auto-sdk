@@ -27,6 +27,7 @@ const MAX_RECORDED: u32 = 100;
 /// it does not reach the device late. Project default.
 const LEAD: gst::ClockTime = gst::ClockTime::from_mseconds(60);
 /// Most sound that may wait to be played.
+// shortcut(#47): what a burst leaves waiting is not caught up.
 const MAX_AHEAD: gst::ClockTime = gst::ClockTime::from_seconds(1);
 
 /// Plays signed 16-bit little-endian samples of one format.
@@ -209,6 +210,7 @@ impl Drop for GstAudioOutput {
 /// ```
 ///
 /// Satisfies: F-12
+// shortcut(#49): no echo cancellation, so it also records the speakers.
 pub struct GstAudioInput {
     /// The pipeline, stopped while nothing is recorded.
     pipeline: gst::Pipeline,
@@ -258,6 +260,17 @@ impl GstAudioInput {
     }
 }
 
+impl GstAudioInput {
+    /// Returns the pipeline, for a caller that embeds or watches it. Changing
+    /// its elements or state may stop the recording.
+    ///
+    /// Satisfies: F-12
+    #[must_use]
+    pub fn pipeline(&self) -> &gst::Pipeline {
+        &self.pipeline
+    }
+}
+
 impl AudioInput for GstAudioInput {
     /// Opens the device and records.
     ///
@@ -267,9 +280,14 @@ impl AudioInput for GstAudioInput {
     ///
     /// Satisfies: F-12
     fn start(&mut self) -> Result<(), AudioError> {
-        self.pipeline
-            .set_state(gst::State::Playing)
-            .map_err(failed)?;
+        // An error of an earlier attempt must not end this one.
+        if let Some(bus) = self.pipeline.bus() {
+            while bus.pop().is_some() {}
+        }
+        if let Err(error) = self.pipeline.set_state(gst::State::Playing) {
+            self.stop();
+            return Err(failed(error));
+        }
         // As for the output: with no device, `autoaudiosrc` records from a
         // `fakesrc`.
         if self.source != "fakesrc" && contains(&self.pipeline, "fakesrc") {

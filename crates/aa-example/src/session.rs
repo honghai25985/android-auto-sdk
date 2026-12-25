@@ -193,9 +193,12 @@ impl App {
             match microphone.poll() {
                 // Sound for a session that is ending has nowhere to go.
                 Ok(Some(samples)) => {
+                    // shortcut(#51): the time is when the sound is sent, not when it was
+                    // recorded.
                     let _ = engine.send_microphone(&samples, now);
                 }
                 Ok(None) => return,
+                // shortcut(#50): the phone is not told that recording failed.
                 Err(error) => {
                     eprintln!("no microphone: {error}");
                     return microphone.stop();
@@ -787,7 +790,7 @@ mod tests {
     /// reaches the phone, and a lost link stops it.
     ///
     /// Test case: TC-252
-    /// Verifies: F-12, Q-04
+    /// Verifies: F-12
     #[test]
     fn the_microphone_records_only_while_open() {
         let (mut app, mut engine, mut phone, _) = running();

@@ -177,3 +177,16 @@ fn unknown_source_is_refused() {
     assert!(GstAudioInput::new("nosuchsrc").is_err());
     assert!(GstAudioInput::new("audiotestsrc ! identity").is_err());
 }
+
+/// An error that was left over does not end the next recording.
+///
+/// Test case: TC-253
+/// Verifies: F-12
+#[test]
+fn an_old_error_does_not_end_a_new_recording() {
+    let mut input = GstAudioInput::new("audiotestsrc").expect("input");
+    let old = gstreamer::message::Error::new(gstreamer::CoreError::Failed, "busy");
+    input.pipeline().post_message(old).expect("post");
+    input.start().expect("start");
+    assert!(!next_samples(&mut input).is_empty());
+}

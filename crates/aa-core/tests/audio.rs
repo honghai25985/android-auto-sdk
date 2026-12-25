@@ -289,3 +289,19 @@ fn focus_requests_are_answered() {
     assert_eq!(sent(&mut engine), [frame(0, 14, &[0x08, 0x02])]);
     assert_eq!(events(&mut engine), []);
 }
+
+/// A second microphone that closes does not close the one that is open.
+///
+/// Test case: TC-254
+/// Verifies: F-12
+#[test]
+fn another_microphone_does_not_close_the_open_one() {
+    let services = vec![Service::microphone(MICROPHONE), Service::microphone(AUDIO)];
+    let mut engine = running(Limits::default(), services);
+    engine.receive(&frame(MICROPHONE, 0x8005, &[0x08, 0x01]), now());
+    events(&mut engine);
+    engine.receive(&frame(AUDIO, 0x8005, &[0x08, 0x00]), now());
+    engine.receive(&frame(AUDIO, 0x8002, &[]), now());
+    assert_eq!(events(&mut engine), []);
+    assert_eq!(engine.send_microphone(b"ab", now()), Ok(()));
+}
