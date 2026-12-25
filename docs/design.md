@@ -886,6 +886,7 @@ Rules:
 
 - If a phone is already in accessory mode, the adapter must open it without sending setup requests.
 - Opening the accessory must be tried again until it succeeds or the time limit passes.
+- A write whose length is a multiple of the packet size must be followed by a zero-length packet. Without it, one phone did not answer until the next write ([TC-914](verification.md#tc-914)).
 
 ## TCP adapter and TLS
 
