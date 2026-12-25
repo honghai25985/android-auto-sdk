@@ -1,0 +1,6 @@
+# Purpose:      Send only what the development image needs to the Docker build.
+# Responsibilities: keep everything but rust-toolchain.toml out of the context,
+#               so a new COPY in the Dockerfile needs an entry here.
+# Consumer:     docker build -f setup/Dockerfile.
+*
+!rust-toolchain.toml

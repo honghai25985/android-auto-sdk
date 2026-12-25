@@ -13,34 +13,41 @@ A portable software development kit (SDK), written in Rust, for the head-unit si
 
 - [Prerequisites](#prerequisites)
 - [Assumptions](#assumptions)
-- [Run the quality gates](#run-the-quality-gates)
+- [Build and test](#build-and-test)
 - [License](#license)
 - [Related documents](#related-documents)
 
 ## Prerequisites
 
-- Linux x86_64 with `bash` and `git`.
-- [rustup](https://rustup.rs). It selects Rust 1.94 from `rust-toolchain.toml`, with `clippy`, `rustfmt` and the ARM64 target.
-- The ARM64 cross linker `aarch64-linux-gnu-gcc` (Debian package `gcc-aarch64-linux-gnu`).
-- [cargo-deny](https://github.com/EmbarkStudios/cargo-deny): `cargo +nightly install --locked cargo-deny`.
-- A nightly toolchain to install cargo-deny, which needs a newer Rust than 1.94: `rustup toolchain install nightly`.
-- Network access for the first run, to download dependencies.
+A host that is set up with the [setup guide](setup/README.md): either a Docker image or a direct installation on Ubuntu 26.04.
 
 ## Assumptions
 
-The repository is a git checkout. The credential check reads tracked files through git.
+The commands in this document run on Linux x86_64. See the [setup guide](setup/README.md#assumptions) for the tested versions.
 
-## Run the quality gates
+## Build and test
 
-1. In the repository root, run:
+Run these commands in the repository root, on the host or in the [development container](setup/README.md#use-the-docker-image). None of them needs a phone.
+
+1. Build the workspace:
+
+   ```bash
+   cargo build --workspace
+   ```
+
+2. Run the tests:
+
+   ```bash
+   cargo test --workspace
+   ```
+
+3. Run all quality gates (automated checks that must all pass), which include the tests, lints and the ARM64 cross build:
 
    ```bash
    sh scripts/ci.sh
    ```
 
-2. Exit status 0 means that all gates pass. On failure, fix the first reported error and run the script again.
-
-The repository has no `.gitignore`. If you contribute, keep `target/`, private keys and certificates out of your commits.
+Each command ends with exit status 0 on success. On failure, fix the first reported error and run the command again.
 
 For the slower checks of a milestone or release, see [Release checks](docs/verification.md#release-checks).
 
@@ -52,6 +59,7 @@ Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
 
 ## Related documents
 
+- [Setup guide](setup/README.md): development image and host installation
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Verification](docs/verification.md)
