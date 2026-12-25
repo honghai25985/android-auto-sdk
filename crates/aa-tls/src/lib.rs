@@ -211,9 +211,8 @@ impl Tls for Connection {
                 _ => {}
             }
             // No more data can follow, so waiting for it would never end.
-            // shortcut: rustls ignores a warning-level close during the
-            // handshake; the setup timeout of the session (not built yet) has
-            // to end that case.
+            // rustls ignores a warning-level close during the handshake; the
+            // setup timeout of the session ends that case.
             if state.peer_has_closed() {
                 return Err(failed(&"the phone closed the TLS connection"));
             }

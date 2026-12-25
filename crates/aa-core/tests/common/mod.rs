@@ -13,7 +13,8 @@ use std::time::Instant;
 use aa_core::{CloseReason, Engine, Event, HeadUnit, Limits, Tls, TlsError};
 
 /// A stand-in for TLS: its first flight is `hello`, the input `mid` is answered
-/// with `more`, `done` ends the handshake, `bad` fails, `leak` yields plaintext,
+/// with `more`, `done` ends the handshake, `bad` fails and leaves `alert` to be
+/// sent, `leak` yields plaintext,
 /// decryption drops the first byte of each input, and encryption puts `E`
 /// before each write.
 #[derive(Default)]
@@ -31,6 +32,8 @@ pub struct FakeTls {
 impl Tls for FakeTls {
     fn read_tls(&mut self, input: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError> {
         if input == b"bad" {
+            // As TLS does, leave an alert to be sent.
+            self.written.extend_from_slice(b"alert");
             return Err(TlsError {
                 reason: "bad record".to_owned(),
             });

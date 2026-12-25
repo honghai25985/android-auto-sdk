@@ -1,5 +1,5 @@
 //! The session state machine: version, TLS handshake, authentication, service
-//! discovery, the channels and ping.
+//! discovery, the channels, ping and goodbye.
 //!
 //! Responsibilities: the order of the session steps, which channels are open,
 //! the events to report and their limits.
@@ -25,8 +25,8 @@ use prost::Message as _;
 
 use crate::liveness::Liveness;
 use crate::messages::{
-    ChannelOpenRequest, ChannelOpenResponse, PingRequest, PingResponse, ServiceDiscoveryResponse,
-    ServiceEntry,
+    ByeByeRequest, ByeByeResponse, ChannelOpenRequest, ChannelOpenResponse, PingRequest,
+    PingResponse, ServiceDiscoveryResponse, ServiceEntry,
 };
 use crate::transmit::SendQueue;
 use crate::wire::{Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, Frame, FrameDecoder, Message};
@@ -54,6 +54,12 @@ const CHANNEL_OPEN_RESPONSE: u16 = 8;
 const PING_REQUEST: u16 = 11;
 /// Message ID of a ping response (LIVI; unverified).
 const PING_RESPONSE: u16 = 12;
+/// Message ID of a goodbye request (LIVI; unverified).
+const GOODBYE_REQUEST: u16 = 15;
+/// Message ID of a goodbye response (LIVI; unverified).
+const GOODBYE_RESPONSE: u16 = 16;
+/// Goodbye reason of a selection by the user (LIVI; unverified).
+const REASON_USER_SELECTION: i32 = 1;
 /// Channel open status of success (LIVI; unverified).
 const STATUS_SUCCESS: i32 = 0;
 /// Protocol version the SDK asks for (LIVI; unverified).
@@ -157,8 +163,8 @@ impl fmt::Debug for Event {
 pub enum SendError {
     /// The phone has not opened the channel.
     ChannelNotOpen,
-    /// The session ended, possibly because of this message: see the last
-    /// [`Event::Closed`].
+    /// The session ended, possibly because of this message (see the last
+    /// [`Event::Closed`]), or is ending with a goodbye.
     Closed,
 }
 
@@ -207,6 +213,13 @@ pub enum CloseReason {
     Overflow,
     /// The phone did not act in time.
     Timeout,
+    /// The phone said goodbye. The answer still waits to be sent.
+    PhoneGoodbye {
+        /// Reason the phone gave; 1 is a selection of the user.
+        reason: i32,
+    },
+    /// The caller ended the session with [`Engine::shutdown`].
+    LocalShutdown,
 }
 
 /// Where the session is.
@@ -222,6 +235,8 @@ enum State {
     Discovery,
     /// The services are advertised.
     Running,
+    /// A goodbye was sent; waiting for the answer.
+    Closing,
     /// Ended; input is ignored.
     Closed,
 }
@@ -362,7 +377,12 @@ impl Engine {
             return;
         }
         if self.liveness.expired(now) {
-            self.close(CloseReason::Timeout);
+            // The phone need not answer a goodbye.
+            self.close(if self.state == State::Closing {
+                CloseReason::LocalShutdown
+            } else {
+                CloseReason::Timeout
+            });
             return;
         }
         if let Some(timestamp_ns) = self.liveness.ping_due(now) {
@@ -370,6 +390,34 @@ impl Engine {
             if let Err(reason) = self.send_encrypted(PING_REQUEST, &ping) {
                 self.close(reason);
             }
+        }
+    }
+
+    /// Ends the session. After authentication the phone is told goodbye, and
+    /// the session ends when it answers or one second after `now`; before, it
+    /// ends at once. Either way [`CloseReason::LocalShutdown`] is reported,
+    /// unless something else ends the session first: a deadline that passed by
+    /// `now` counts first, see [`tick`](Self::tick). More calls do nothing.
+    /// May allocate; never blocks.
+    ///
+    /// Satisfies: F-07, DS-09
+    pub fn shutdown(&mut self, now: Instant) {
+        self.tick(now);
+        match self.state {
+            State::Version | State::Handshake => self.close(CloseReason::LocalShutdown),
+            State::Discovery | State::Running => {
+                let request = ByeByeRequest {
+                    reason: REASON_USER_SELECTION,
+                };
+                if let Err(reason) = self.send_encrypted(GOODBYE_REQUEST, &request.encode_to_vec())
+                {
+                    self.close(reason);
+                    return;
+                }
+                self.state = State::Closing;
+                self.liveness.closing(now);
+            }
+            State::Closing | State::Closed => {}
         }
     }
 
@@ -416,7 +464,7 @@ impl Engine {
     ///
     /// Satisfies: F-03, Q-02, DS-09
     pub fn send_message(&mut self, channel: u8, id: u16, body: &[u8]) -> Result<(), SendError> {
-        if self.state == State::Closed {
+        if matches!(self.state, State::Closing | State::Closed) {
             return Err(SendError::Closed);
         }
         if !self.open_channels.contains(&channel) {
@@ -497,6 +545,15 @@ impl Engine {
             body,
         } = message;
         match (self.state, channel, id) {
+            (
+                State::Discovery | State::Running | State::Closing,
+                CONTROL_CHANNEL,
+                GOODBYE_REQUEST,
+            ) => self.on_goodbye(&body),
+            (State::Closing, CONTROL_CHANNEL, GOODBYE_RESPONSE) => {
+                self.close(CloseReason::LocalShutdown);
+                Ok(())
+            }
             (State::Version, CONTROL_CHANNEL, VERSION_RESPONSE) => self.on_version(&body),
             (State::Handshake, CONTROL_CHANNEL, TLS_HANDSHAKE) => self.on_handshake(&body),
             (State::Discovery, CONTROL_CHANNEL, DISCOVERY_REQUEST) => self.on_discovery(),
@@ -506,8 +563,9 @@ impl Engine {
             (State::Discovery | State::Running, CONTROL_CHANNEL, PING_REQUEST) => {
                 self.on_ping(&body)
             }
-            // The answer to a ping only shows that the phone is there.
-            (State::Running, CONTROL_CHANNEL, PING_RESPONSE) => Ok(()),
+            // The answer to a ping only shows that the phone is there, and
+            // nothing else matters after our goodbye.
+            (State::Running, CONTROL_CHANNEL, PING_RESPONSE) | (State::Closing, ..) => Ok(()),
             (State::Discovery | State::Running, CONTROL_CHANNEL, _) => {
                 self.ignore(channel, id, body.len());
                 Ok(())
@@ -629,6 +687,29 @@ impl Engine {
         self.send_encrypted(PING_RESPONSE, &answer.encode_to_vec())
     }
 
+    /// Answers the phone's goodbye and ends the session. The answer stays to
+    /// be sent.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn on_goodbye(&mut self, body: &[u8]) -> Result<(), CloseReason> {
+        let request = ByeByeRequest::decode(body).map_err(|_| {
+            CloseReason::Protocol(CoreError::MalformedMessage {
+                id: GOODBYE_REQUEST,
+            })
+        })?;
+        self.send_encrypted(GOODBYE_RESPONSE, &ByeByeResponse {}.encode_to_vec())?;
+        self.finish(if self.state == State::Closing {
+            CloseReason::LocalShutdown
+        } else {
+            CloseReason::PhoneGoodbye {
+                reason: request.reason,
+            }
+        });
+        Ok(())
+    }
+
     /// Handles a message on a channel other than the control channel: the
     /// request that opens it, or a message for its service.
     ///
@@ -736,16 +817,43 @@ impl Engine {
         }
     }
 
-    /// Ends the session: drops buffered input and unsent frames, and reports
-    /// `reason` once.
+    /// Ends the session because of `reason`: what waits to be sent is dropped.
+    /// After a TLS failure it is kept instead and followed by the alert of
+    /// TLS, which the phone could not read if earlier records were missing.
     fn close(&mut self, reason: CloseReason) {
         if self.state == State::Closed {
             return;
         }
+        if matches!(reason, CloseReason::Tls(_)) {
+            self.send_alert();
+        } else {
+            self.transmit.clear();
+        }
+        self.finish(reason);
+    }
+
+    /// Queues what TLS has to say after it failed. The session ends either
+    /// way, so an alert that does not fit is left out.
+    fn send_alert(&mut self) {
+        let mut alert = Vec::new();
+        self.tls.take_output(&mut alert);
+        if alert.is_empty() {
+            return;
+        }
+        // Best effort: see above.
+        let _ = if self.state == State::Handshake {
+            self.transmit
+                .push_plain(CONTROL_CHANNEL, TLS_HANDSHAKE, &alert)
+        } else {
+            self.transmit.push_record(CONTROL_CHANNEL, alert)
+        };
+    }
+
+    /// Marks the session ended and reports `reason`; the send queue stays.
+    fn finish(&mut self, reason: CloseReason) {
         self.state = State::Closed;
         self.decoder = FrameDecoder::new(0);
         self.assembler = Assembler::new(0);
-        self.transmit.clear();
         self.events.push_back(Event::Closed(reason));
     }
 }

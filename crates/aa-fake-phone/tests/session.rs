@@ -2,8 +2,9 @@
 //! fake phone.
 //!
 //! Responsibilities: authentication and service discovery (also with input one
-//! byte at a time), a refused version, a refused certificate and non-TLS handshake bytes. The
-//! last case feeds the engine hand-written frames without the fake phone.
+//! byte at a time), a refused version, a refused certificate, non-TLS handshake
+//! bytes and the TLS alert after a failure. The last two cases feed the engine
+//! hand-written frames without the fake phone.
 //!
 //! Does not own: a transport or a real phone.
 //!
@@ -172,5 +173,31 @@ fn garbage_in_a_real_handshake_closes() {
         matches!(events.last(), Some(Event::Closed(CloseReason::Tls(_)))),
         "{events:?}"
     );
+}
+
+/// After a TLS failure the alert of TLS can still be sent.
+///
+/// Test case: TC-138
+/// Verifies: F-05
+#[test]
+fn tls_failure_leaves_an_alert_to_send() {
+    let head_unit = credentials();
+    let client = TlsClient::new(
+        head_unit.cert.pem().as_bytes(),
+        head_unit.signing_key.serialize_pem().as_bytes(),
+    )
+    .expect("credentials");
+    let tls = client.connect().expect("connect");
+    let mut engine = Engine::new(Limits::default(), HeadUnit::default(), tls, Instant::now());
+    engine.receive(&[0, 3, 0, 8, 0, 2, 0, 6, 0, 1, 0, 0], Instant::now());
+    while engine.poll_transmit().is_some() {}
+    engine.receive(&[0, 3, 0, 18, 0, 3], Instant::now());
+    engine.receive(&[0xFF; 16], Instant::now());
+
+    let frame = engine.poll_transmit().expect("an alert");
+    // Channel 0, one plaintext frame: a handshake message that holds a TLS
+    // record of the alert type (21).
+    assert_eq!(&frame[..2], [0, 3]);
+    assert_eq!(&frame[4..7], [0, 3, 21]);
     assert_eq!(engine.poll_transmit(), None);
 }

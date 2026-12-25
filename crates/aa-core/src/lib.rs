@@ -3,8 +3,8 @@
 //! Responsibilities: protocol logic that is independent of OS, `SoC`,
 //! transport and GUI. So far: an [`Engine`] that starts a session (version,
 //! TLS handshake through [`Tls`], authentication complete, service discovery
-//! of a [`HeadUnit`], its channels, ping) within [`Limits`], and framing and reassembly in
-//! [`wire`].
+//! of a [`HeadUnit`], its channels, ping and goodbye) within [`Limits`], and
+//! framing and reassembly in [`wire`].
 //!
 //! Does not own: I/O, transports, decoding, rendering or hardware policy.
 //!

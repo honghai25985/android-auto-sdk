@@ -11,7 +11,7 @@
 
 use std::collections::VecDeque;
 
-use crate::wire::{FLAG_ENCRYPTED, Frame, encode_frame, fragments};
+use crate::wire::{FLAG_ENCRYPTED, FLAG_FIRST, FLAG_LAST, Frame, encode_frame, fragments};
 use crate::{CloseReason, Tls};
 
 /// Bounded queue of encoded frames.
@@ -104,6 +104,21 @@ impl SendQueue {
             })?;
         }
         Ok(())
+    }
+
+    /// Queues `record`, a TLS record that holds no message, as one encrypted
+    /// frame. It must fit a frame.
+    ///
+    /// # Errors
+    ///
+    /// As [`push_plain`](Self::push_plain).
+    pub(crate) fn push_record(&mut self, channel: u8, record: Vec<u8>) -> Result<(), CloseReason> {
+        self.push(&Frame {
+            channel,
+            flags: FLAG_FIRST | FLAG_LAST | FLAG_ENCRYPTED,
+            total_len: None,
+            payload: record,
+        })
     }
 
     /// Encodes `frame` into the queue.

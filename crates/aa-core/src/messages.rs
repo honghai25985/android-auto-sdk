@@ -98,7 +98,6 @@ pub(crate) struct PingResponse {
 
 /// A side asks to end the session.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct ByeByeRequest {
     /// Why; 1 is a selection of the user.
     #[prost(int32, required, tag = "1")]
@@ -107,7 +106,6 @@ pub(crate) struct ByeByeRequest {
 
 /// Answer to a goodbye; it has no fields.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct ByeByeResponse {}
 
 /// Settings that follow the status in a version response.

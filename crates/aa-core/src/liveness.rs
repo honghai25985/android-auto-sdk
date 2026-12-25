@@ -1,8 +1,8 @@
 //! The deadlines of a session.
 //!
 //! Responsibilities: when the session setup times out, when the next ping is
-//! due and when the phone has been silent too long, with the ping times that
-//! the phone asks for.
+//! due, when the phone has been silent too long (with the ping times that the
+//! phone asks for) and how long a goodbye waits for its answer.
 //!
 //! Does not own: reading a clock (every time is passed in) or sending.
 //!
@@ -29,6 +29,8 @@ const DEFAULT_PING_INTERVAL: Duration = Duration::from_millis(1500);
 /// Silence that ends a session if the phone names none (LIVI at `85a9bd2`;
 /// unverified).
 const DEFAULT_PING_TIMEOUT: Duration = Duration::from_secs(5);
+/// Time the phone has to answer a goodbye (LIVI at `85a9bd2`; unverified).
+const GOODBYE_WAIT: Duration = Duration::from_secs(1);
 /// Ping times accepted from the phone, in milliseconds. Project choice: less
 /// would keep the caller busy, more would hide a lost link.
 const PING_SETTING_MS: RangeInclusive<u32> = 100..=60_000;
@@ -47,6 +49,9 @@ pub(crate) struct Liveness {
     last_heard: Instant,
     /// When the next ping is due, once the setup is done.
     next_ping: Option<Instant>,
+    /// End of the wait for a goodbye answer, once a goodbye was sent. It
+    /// replaces every other deadline.
+    goodbye_deadline: Option<Instant>,
 }
 
 impl Liveness {
@@ -59,6 +64,7 @@ impl Liveness {
             timeout: DEFAULT_PING_TIMEOUT,
             last_heard: now,
             next_ping: None,
+            goodbye_deadline: None,
         }
     }
 
@@ -90,6 +96,11 @@ impl Liveness {
         self.setup_deadline = None;
     }
 
+    /// Starts the wait for the answer to a goodbye sent at `now`.
+    pub(crate) fn closing(&mut self, now: Instant) {
+        self.goodbye_deadline = Some(now + GOODBYE_WAIT);
+    }
+
     /// Records that a message of the phone arrived at `now`.
     pub(crate) fn heard(&mut self, now: Instant) {
         // A clock that goes back must not shorten the time.
@@ -101,7 +112,7 @@ impl Liveness {
 
     /// Returns the next time at which something is due.
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
-        match self.setup_deadline {
+        match self.goodbye_deadline.or(self.setup_deadline) {
             Some(deadline) => Some(deadline),
             None => self.next_ping.map(|ping| ping.min(self.silence_deadline())),
         }
@@ -109,16 +120,15 @@ impl Liveness {
 
     /// Returns whether the session ran out of time at `now`.
     pub(crate) fn expired(&self, now: Instant) -> bool {
-        now >= self
-            .setup_deadline
-            .unwrap_or_else(|| self.silence_deadline())
+        let deadline = self.goodbye_deadline.or(self.setup_deadline);
+        now >= deadline.unwrap_or_else(|| self.silence_deadline())
     }
 
     /// Returns the timestamp of a ping that is due at `now`, in nanoseconds
     /// since the start, and schedules the next one. Pings that were missed are
     /// not made up.
     pub(crate) fn ping_due(&mut self, now: Instant) -> Option<i64> {
-        if now < self.next_ping? {
+        if self.goodbye_deadline.is_some() || now < self.next_ping? {
             return None;
         }
         self.next_ping = Some(now + self.interval);
