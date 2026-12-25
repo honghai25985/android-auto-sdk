@@ -150,7 +150,7 @@ pub enum ServiceKind {
     Touch(TouchConfig),
     /// Driving status and night mode.
     Sensors,
-    /// An audio output. The audio is taken and dropped.
+    /// An audio output, whose audio the caller plays.
     Audio(AudioStream),
     /// A microphone. It is offered and records nothing.
     Microphone,
@@ -170,6 +170,51 @@ pub enum AudioStream {
     Speech,
     /// System sounds.
     System,
+}
+
+/// Samples a second of media. The audio formats come from LIVI at `85a9bd2`
+/// (`livi-aa-stack/src/discovery.rs`) and openauto at `aa90412`
+/// (`ServiceFactory.cpp`); unverified.
+const MEDIA_RATE_HZ: u32 = 48_000;
+/// Samples a second of speech and system sounds.
+const VOICE_RATE_HZ: u32 = 16_000;
+
+impl AudioStream {
+    /// Returns the samples a second of this stream. Samples are signed 16-bit,
+    /// little-endian (unverified).
+    ///
+    /// Satisfies: F-11
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert_eq!(aa_core::AudioStream::Media.sample_rate_hz(), 48_000);
+    /// ```
+    #[must_use]
+    pub const fn sample_rate_hz(self) -> u32 {
+        match self {
+            Self::Media => MEDIA_RATE_HZ,
+            Self::Speech | Self::System => VOICE_RATE_HZ,
+        }
+    }
+
+    /// Returns the channels of this stream: 2, interleaved, for media and 1
+    /// otherwise.
+    ///
+    /// Satisfies: F-11
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert_eq!(aa_core::AudioStream::Speech.channels(), 1);
+    /// ```
+    #[must_use]
+    pub const fn channels(self) -> u32 {
+        match self {
+            Self::Media => 2,
+            Self::Speech | Self::System => 1,
+        }
+    }
 }
 
 /// Size of the video the phone is asked for.

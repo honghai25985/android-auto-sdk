@@ -10,7 +10,7 @@
 
 mod common;
 
-use aa_core::{AudioStream, CloseReason, Event, HeadUnit, Limits, Service};
+use aa_core::{AudioFocus, AudioStream, CloseReason, Event, HeadUnit, Limits, Service};
 use common::{
     DISCOVERY_REQUEST, HANDSHAKE_DONE, VERSION_OK, engine_at, events, frame, now, running, sent,
 };
@@ -110,13 +110,13 @@ fn audio_setup_of_another_codec_closes() {
     );
 }
 
-/// Audio is taken and dropped: no events, and no acknowledgement for a phone
-/// of protocol 5 or later.
+/// Start, data with its timestamp and stop are reported with the stream, and
+/// only a phone below protocol 5 gets an acknowledgement.
 ///
 /// Test case: TC-233
-/// Verifies: F-06, Q-02
+/// Verifies: F-11, Q-02
 #[test]
-fn audio_is_dropped_without_events() {
+fn audio_is_delivered_with_its_stream() {
     for (major, acknowledged) in [(4, true), (5, false), (6, false)] {
         let mut head_unit = HeadUnit::default();
         head_unit.services = vec![media()];
@@ -127,17 +127,54 @@ fn audio_is_dropped_without_events() {
         let mut open = frame(AUDIO, 7, &[0x08, 0x00, 0x10, AUDIO]);
         open[1] = 0x0F;
         engine.receive(&open, now());
-        engine.receive(&frame(AUDIO, 0x8001, &[0x08, 0x05, 0x10, 0x00]), now());
         sent(&mut engine);
         events(&mut engine);
-        engine.receive(&frame(AUDIO, 0, b"\0\0\0\0\0\0\0\x01pcm"), now());
+        engine.receive(&frame(AUDIO, 0x8001, &[0x08, 0x05, 0x10, 0x00]), now());
+        engine.receive(&frame(AUDIO, 0, b"\0\0\0\0\0\0\x01\x02pcm"), now());
         engine.receive(&frame(AUDIO, 0x8002, &[]), now());
-        assert_eq!(events(&mut engine), [], "protocol {major}");
+        assert_eq!(
+            events(&mut engine),
+            [
+                Event::AudioStarted {
+                    channel: AUDIO,
+                    stream: AudioStream::Media
+                },
+                Event::AudioData {
+                    channel: AUDIO,
+                    stream: AudioStream::Media,
+                    timestamp_us: Some(258),
+                    data: b"pcm".to_vec()
+                },
+                Event::AudioStopped {
+                    channel: AUDIO,
+                    stream: AudioStream::Media
+                },
+            ],
+            "protocol {major}"
+        );
         let expected: Vec<Vec<u8>> = acknowledged
             .then(|| frame(AUDIO, 0x8004, &[0x08, 0x05, 0x10, 0x01]))
             .into_iter()
             .collect();
         assert_eq!(sent(&mut engine), expected, "protocol {major}");
+    }
+}
+
+/// Each stream names the format of its samples.
+///
+/// Test case: TC-240
+/// Verifies: F-11
+#[test]
+fn streams_name_their_format() {
+    for (stream, rate, channels) in [
+        (AudioStream::Media, 48_000, 2),
+        (AudioStream::Speech, 16_000, 1),
+        (AudioStream::System, 16_000, 1),
+    ] {
+        assert_eq!(
+            (stream.sample_rate_hz(), stream.channels()),
+            (rate, channels)
+        );
     }
 }
 
@@ -157,20 +194,27 @@ fn microphone_request_is_answered() {
 }
 
 /// Audio focus is granted as asked and released, and navigation focus is
-/// given to the phone.
+/// given to the phone; the caller learns of each audio focus change.
 ///
 /// Test case: TC-235
-/// Verifies: F-06
+/// Verifies: F-06, F-11
 #[test]
 fn focus_requests_are_answered() {
     let mut engine = running(Limits::default(), vec![media()]);
-    for (request, state) in [(1, 1), (2, 2), (3, 2), (4, 3), (9, 3)] {
+    for (request, state, focus) in [
+        (1, 1, AudioFocus::Gain),
+        (2, 2, AudioFocus::Transient),
+        (3, 2, AudioFocus::MayDuck),
+        (4, 3, AudioFocus::Released),
+        (9, 3, AudioFocus::Released),
+    ] {
         engine.receive(&frame(0, 18, &[0x08, request]), now());
         assert_eq!(
             sent(&mut engine),
             [frame(0, 19, &[0x08, state])],
             "request {request}"
         );
+        assert_eq!(events(&mut engine), [Event::AudioFocusChanged { focus }]);
     }
     engine.receive(&frame(0, 13, &[0x08, 0x01]), now());
     assert_eq!(sent(&mut engine), [frame(0, 14, &[0x08, 0x02])]);

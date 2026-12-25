@@ -31,6 +31,7 @@ use std::time::Instant;
 
 use prost::Message as _;
 
+use crate::AudioStream;
 use crate::liveness::Liveness;
 use crate::messages::{
     ByeByeRequest, ByeByeResponse, ChannelOpenRequest, ChannelOpenResponse, PingRequest,
@@ -83,6 +84,24 @@ const VERSION_INCOMPATIBLE: u16 = 0xFFFF;
 /// Body of authentication complete: protobuf field 1, `status`, is 0 for
 /// success (LIVI; unverified).
 const AUTH_OK: [u8; 2] = [0x08, 0x00];
+
+/// What the phone holds of the audio focus.
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// Satisfies: F-11
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AudioFocus {
+    /// Held for good: the caller's own sound should stop.
+    Gain,
+    /// Held for a while.
+    Transient,
+    /// Held for a while, and other sound may go on quietly.
+    MayDuck,
+    /// Not held.
+    Released,
+}
 
 /// Something the engine reports. Owns its data.
 ///
@@ -148,6 +167,39 @@ pub enum Event {
         /// Whether the phone asked for the head unit's own screen.
         native: bool,
     },
+    /// The phone started an audio stream. A repeated start is not reported.
+    AudioStarted {
+        /// Channel of the audio service.
+        channel: u8,
+        /// What it plays.
+        stream: AudioStream,
+    },
+    /// Audio as the phone sent it: samples in the format of `stream`.
+    AudioData {
+        /// Channel of the audio service.
+        channel: u8,
+        /// What it plays.
+        stream: AudioStream,
+        /// Time the phone gave the data, in microseconds on its own clock, or
+        /// `None` for codec configuration.
+        timestamp_us: Option<u64>,
+        /// The data, untrusted.
+        data: Vec<u8>,
+    },
+    /// The phone stopped an audio stream. Reported once for each
+    /// [`AudioStarted`](Self::AudioStarted) while the session lasts.
+    AudioStopped {
+        /// Channel of the audio service.
+        channel: u8,
+        /// What it played.
+        stream: AudioStream,
+    },
+    /// The phone asked for or gave back the audio focus. The engine has granted
+    /// it.
+    AudioFocusChanged {
+        /// What the phone holds now.
+        focus: AudioFocus,
+    },
     /// A message that the engine does not handle yet was ignored.
     Unhandled {
         /// Channel it arrived on.
@@ -210,6 +262,32 @@ impl fmt::Debug for Event {
                 .debug_struct("VideoFocusRequested")
                 .field("channel", channel)
                 .field("native", native)
+                .finish(),
+            Self::AudioStarted { channel, stream } => f
+                .debug_struct("AudioStarted")
+                .field("channel", channel)
+                .field("stream", stream)
+                .finish(),
+            Self::AudioData {
+                channel,
+                stream,
+                timestamp_us,
+                data,
+            } => f
+                .debug_struct("AudioData")
+                .field("channel", channel)
+                .field("stream", stream)
+                .field("timestamp_us", timestamp_us)
+                .field("len", &data.len())
+                .finish(),
+            Self::AudioStopped { channel, stream } => f
+                .debug_struct("AudioStopped")
+                .field("channel", channel)
+                .field("stream", stream)
+                .finish(),
+            Self::AudioFocusChanged { focus } => f
+                .debug_struct("AudioFocusChanged")
+                .field("focus", focus)
                 .finish(),
             Self::Unhandled { channel, id, len } => f
                 .debug_struct("Unhandled")
@@ -939,7 +1017,7 @@ impl Engine {
 fn held_bytes(event: &Event) -> usize {
     match event {
         Event::Message { body, .. } => body.len(),
-        Event::VideoData { data, .. } => data.len(),
+        Event::VideoData { data, .. } | Event::AudioData { data, .. } => data.len(),
         _ => 0,
     }
 }
