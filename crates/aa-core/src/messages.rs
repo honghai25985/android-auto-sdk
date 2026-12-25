@@ -174,7 +174,7 @@ pub(crate) struct VideoFocusRequest {
 /// Tells the phone who shows its screen.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct VideoFocusNotification {
-    /// 1 for projected.
+    /// 1 projected, 2 the head unit's own screen.
     #[prost(int32, optional, tag = "1")]
     pub(crate) mode: Option<i32>,
     /// Whether the phone did not ask.

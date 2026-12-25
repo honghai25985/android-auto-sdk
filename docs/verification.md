@@ -113,6 +113,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-926"></a>TC-926 | Against the fake phone, press the mapped keys in the window of `xvimagesink`, `ximagesink` and `glimagesink`. The fake phone reports each key and turn. | F-14 | pass |
 | <a id="tc-927"></a>TC-927 | With a real phone, press `Home`, an arrow key, `]` and `Enter` in the window. The phone's screen changes. | F-14 | pass |
 | <a id="tc-928"></a>TC-928 | Against the fake phone, hold a mapped key in the window for **1.5 s**. The fake phone reports one press and one release. | F-14 | pass |
+| <a id="tc-929"></a>TC-929 | With a real phone, take the screen for the head unit while the video runs, then give it back. The phone stops and restarts its video. | F-08 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -228,6 +229,14 @@ TC-925 record. The same phone and computer as [TC-915](#tc-915), starting the ap
 | Without a reset at the start | **9 s** to `Authenticated` in two starts: **5 s** of silence, then a reset that was reported as failed. A third start met leftover frames and took **3.4 s** |
 | With a reset at the start and input dropped | **2.3 to 4.2 s** in six of six starts, with no error printed |
 | Phone leaving the bus after a reset | In earlier tries, a link opened at once after the reset was lost **0.3 to 0.45 s** after the start |
+
+TC-929 record. The same phone and computer as [TC-915](#tc-915), with the application changed to take the screen **12 s** into a session and give it back **10 s** later:
+
+| Item | Value |
+|---|---|
+| Screen taken | The phone stopped the video **1.6 s** later and sent none while the head unit had the screen |
+| Screen given back | The phone started the video again within **0.1 s** |
+| Screen taken before the video setup | The phone started no video until the screen was given to it **15 s** into the session, and then at once |
 
 TC-928 record. On an X11 desktop with a repeat delay of **500 ms** and **33** repeats a second, a key held for **1.5 s** reached the fake phone as **38** presses before releases were held back.
 
