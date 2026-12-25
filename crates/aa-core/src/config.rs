@@ -96,6 +96,28 @@ impl Service {
             kind: ServiceKind::Sensors,
         }
     }
+
+    /// Returns the audio output of `stream` with number `id`.
+    ///
+    /// Satisfies: F-06
+    #[must_use]
+    pub fn audio(id: u8, stream: AudioStream) -> Self {
+        Self {
+            id,
+            kind: ServiceKind::Audio(stream),
+        }
+    }
+
+    /// Returns the microphone with number `id`.
+    ///
+    /// Satisfies: F-06
+    #[must_use]
+    pub fn microphone(id: u8) -> Self {
+        Self {
+            id,
+            kind: ServiceKind::Microphone,
+        }
+    }
 }
 
 /// Size of a touchscreen, in pixels.
@@ -128,6 +150,26 @@ pub enum ServiceKind {
     Touch(TouchConfig),
     /// Driving status and night mode.
     Sensors,
+    /// An audio output. The audio is taken and dropped.
+    Audio(AudioStream),
+    /// A microphone. It is offered and records nothing.
+    Microphone,
+}
+
+/// What an audio output plays.
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// Satisfies: F-06
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AudioStream {
+    /// Music and other media.
+    Media,
+    /// Spoken guidance.
+    Speech,
+    /// System sounds.
+    System,
 }
 
 /// Size of the video the phone is asked for.

@@ -93,21 +93,21 @@ This table states how each requirement must be checked. It is a plan, not a resu
 
 The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It also covers the session states up to the channels, ping with the settings the phone sends, and goodbye.
 
-The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It also covers opening a channel and messages in both directions against a stand-in for TLS. It does not cover closing a channel or a real phone. The Q-02 status covers the input and reassembly buffers and the engine queues.
+The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It also covers opening a channel and messages in both directions against a stand-in for TLS. It does not cover closing a channel. A real phone has opened channels and sent video ([TC-905](#tc-905)). The Q-02 status covers the input and reassembly buffers and the engine queues.
 
 The `run` command of `aa-example` holds a session with the fake phone over TCP and stops on a line of input. With the `gstreamer` feature it was also run by hand against the fake phone program with `--video`: a window of 800 by 480 pixels opened on an X11 desktop and the video started. No script checks this, and no touch was made.
 
 The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. A whole session, from the version request to the goodbye, also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. The fake phone also serves over TCP, and there the runner starts a new session with real TLS after a disconnect, a broken frame, silence and a goodbye. I-05 covers only that fake phone, not session replay. With a real phone, authentication succeeds with a certificate it trusts ([TC-904](#tc-904)).
 
-The F-06 status covers that the discovery response lists only registered services, and the descriptors of the video, touch and sensor services. The F-08 status covers the video channel messages against hand-written bytes and a stand-in for TLS; it does not cover a real phone or a decoder. The F-09 and F-10 status covers the input and sensor messages the same way; it does not cover a real phone or a touchscreen. Video data and a touch also cross a whole session with real TLS against `aa-fake-phone` (TC-191). The `GStreamer` adapter decodes a test clip and returns a press sent from its sink, without a window; no click or touch has been made on a real window, and no touchscreen or phone has been used. The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. With a real phone, reconnection after a lost link ([TC-902](#tc-902)) and after a physical USB unplug and replug ([TC-901](#tc-901)) both work, without a restart of the host application.
+The F-06 status covers that the discovery response lists only registered services, and the descriptors of the video, touch, sensor, audio and microphone services. The audio and microphone services are a known exception to F-06, accepted by the developer: they are offered because openauto and LIVI always offer them, but the audio is dropped and nothing is recorded ([#40](https://github.com/honghai25985/android-auto-sdk/issues/40), [#39](https://github.com/honghai25985/android-auto-sdk/issues/39)). The focus answers are tested the same way and are not counted for F-11, because no audio is delivered. The F-08 status covers the video channel messages against hand-written bytes and a stand-in for TLS; it does not cover a decoder. A real phone's screen was shown once ([TC-905](#tc-905)). The F-09 and F-10 status covers the input and sensor messages the same way; a real phone has taken touch once ([TC-906](#tc-906)); no sensor use with a phone or a touchscreen is recorded. The audio, microphone and focus messages are tested against hand-written bytes only. Video data and a touch also cross a whole session with real TLS against `aa-fake-phone` (TC-191). The `GStreamer` adapter decodes a test clip and returns a press sent from its sink, without a window; touch on a real window has been tried by hand once, with an unrecorded input device ([TC-906](#tc-906)). The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. With a real phone, reconnection after a lost link ([TC-902](#tc-902)) and after a physical USB unplug and replug ([TC-901](#tc-901)) both work, without a restart of the host application.
 
 The F-18 status covers, with a real phone, that the SDK does not authenticate a session the phone's Android Auto app refuses, and still ends it cleanly ([TC-902](#tc-902) and [TC-903](#tc-903)).
 
 The Q-04 status covers only that credential errors of `aa-tls` hold no key text and that a printed event of the core holds no message bytes. It does not cover any logging of audio, video or personal data beyond that.
 
-The F-02 status covers TCP over loopback, and the byte stream logic for received USB bulk data against a mock. It does not cover writing over USB, real USB transfers or a real phone.
+The F-02 status covers TCP over loopback, and the byte stream logic for received USB bulk data against a mock. It does not cover writing over USB or real USB transfers; these have run by hand with one phone ([TC-905](#tc-905)).
 
-The F-01 status covers the AOA setup requests and the discovery and reconnection logic against mocks, and one real-phone run ([TC-900](#manual-test-cases)). It does not cover other phones or hosts, or data transfer in accessory mode.
+The F-01 status covers the AOA setup requests and the discovery and reconnection logic against mocks, and one real-phone run ([TC-900](#manual-test-cases)). It does not cover other phones or hosts.
 
 ## Evidence
 
@@ -124,7 +124,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | Q-05 | `scripts/release-check.sh`: `cargo deny check licenses sources` passed and `cargo deny list` listed the license of every dependency, for the workspace and `fuzz/`. | pass |
 | D-01 | Review of the headers of all Rust, shell and TOML files: each states identity, purpose, responsibilities, what it does not own, dependencies (or none) and, where relevant, constraints. Not covered: Markdown documents, `LICENSE` and generated files. | pass |
 | D-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/`, with both targets, passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
-| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start, discovery, channel, ping and goodbye values in `engine.rs` and DS-09, the field numbers in `messages.rs`, the service values in `engine/services.rs`, `engine/controls.rs` and DS-10, the timeouts, ping times and goodbye wait in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite LIVI and aasdk, and those of projecting also openauto, and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite LIVI and aasdk and are marked unverified. Review of `aa-example`: the pixel density given to the phone cites openauto with its file and revision and is marked unverified. No other crate has protocol facts. | pass |
+| D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start, discovery, channel, ping and goodbye values in `engine.rs` and DS-09, the field numbers in `messages.rs`, the service values in `engine/services.rs`, `engine/controls.rs`, `engine/audio.rs` (which also cites openauto) and DS-10, the timeouts, ping times and goodbye wait in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite LIVI and aasdk, and those of projecting also openauto, and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite LIVI and aasdk and are marked unverified. Review of `aa-example`: the pixel density given to the phone cites openauto with its file and revision and is marked unverified. No other crate has protocol facts. | pass |
 | D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | R-01 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
 
@@ -137,6 +137,8 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-902"></a>TC-902 | Run `aa-example run` against a real phone over USB, with a certificate the phone's Android Auto app does not trust, until it is stopped. | F-01, F-02, F-07, F-18 | pass |
 | <a id="tc-903"></a>TC-903 | In the same run, confirm that the session does not authenticate and still ends cleanly, because the phone's Android Auto app does not trust the certificate used. | F-18 | pass |
 | <a id="tc-904"></a>TC-904 | Run `aa-example run` against a real phone over USB, with a certificate the phone's Android Auto app trusts, until it is stopped. | F-05, F-07 | pass |
+| <a id="tc-905"></a>TC-905 | Run `aa-example run`, built with the `gstreamer` feature, against a real phone over USB with a certificate it trusts. The Android Auto screen of the phone appears in the window. | F-08 | pass |
+| <a id="tc-906"></a>TC-906 | In a run as in TC-905, drag the map and touch buttons in the window. The phone reacts. | F-09 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -170,7 +172,26 @@ TC-904 record. The developer ran the same command as [TC-901](#tc-901), against 
 |---|---|
 | Observed | `VersionAgreed { major: 6, minor: 2 }`, `Authenticated`, `ServicesAdvertised`. The link later failed on its own (`transport timed out`); the application reconnected after 500 ms and reached `Authenticated` and `ServicesAdvertised` again, without a restart. |
 | Phone screen | "Android Auto encountered an error (Communication error 2 - The phone and the car are running incompatible software)" |
-| Conclusion | Authentication (F-05) succeeds with a real phone, given a certificate it trusts; the refusal in [TC-902](#tc-902) and [TC-903](#tc-903) (F-18) was specific to that other certificate, not to the TLS or authentication code. Service discovery completes, but the SDK offers no service yet (no video, audio or touch; see [Run with a phone](running.md#run-with-a-phone)), which is why the phone's own screen still reports an error after this point. |
+| Conclusion | Authentication (F-05) succeeds with a real phone, given a certificate it trusts; the refusal in [TC-902](#tc-902) and [TC-903](#tc-903) (F-18) was specific to that other certificate, not to the TLS or authentication code. Service discovery completes, but the SDK offered no service at the time of this run (no video, audio or touch; see [Run with a phone](running.md#run-with-a-phone)), which is why the phone's own screen still reports an error after this point. |
+
+TC-905 record. The developer ran `aa-example run`, built with the `gstreamer` feature, against a real phone over USB, after the audio and microphone services and the video margins were added:
+
+| Item | Value |
+|---|---|
+| Observed | `VersionAgreed { major: 6, minor: 2 }`, `Authenticated`, `ServicesAdvertised`, `ChannelOpened` for channels 1 to 7, `VideoStarted`, `VideoFocusRequested { native: false }`. The Android Auto screen appeared in the window |
+| Sound | None was heard, as expected: the audio is dropped |
+| Touch | In a later report of the developer, dragging Google Maps and touching buttons worked ([TC-906](#tc-906)). The input device was not recorded |
+| Conclusion | The phone accepts the services and projects (F-08) and takes touch (F-09). Both changes were made together, so which of them the phone needed is not known |
+
+### First run with services
+
+The developer ran `aa-example run` with the `gstreamer` feature against the same phone as [TC-900](#tc-900), with a certificate the phone trusts. The application offered video, touch and sensors, but no audio and no video margins.
+
+| Item | Value |
+|---|---|
+| Observed | `VersionAgreed { major: 6, minor: 2 }`, `Authenticated`, `ServicesAdvertised`, then `Closed(Timeout)`. No channel was opened and no video arrived |
+| Phone screen | Not recorded |
+| Conclusion | The phone went silent after service discovery. Why is not known; the missing audio services and video margins are the suspected causes, and [TC-905](#tc-905) followed once they were added |
 
 ## Milestone status
 

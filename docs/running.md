@@ -4,7 +4,7 @@ This guide explains how to hold an Android Auto projection session with the exam
 
 The phone and the application connect over USB (Universal Serial Bus) or TCP (Transmission Control Protocol). They secure the link with TLS (Transport Layer Security), using certificates and keys in PEM (Privacy-Enhanced Mail) text format.
 
-Without a window, the session authenticates the head unit, offers the phone no service and stays alive. With a window, the application offers video, touch, driving status and night mode. There is no audio.
+Without a window, the session authenticates the head unit, offers the phone no service and stays alive. With a window, the application offers video, touch, driving status, night mode, three audio outputs and a microphone. There is no sound yet: the audio is dropped and nothing is recorded, so a connected phone may play its sound nowhere.
 
 ## Table of Contents
 
@@ -32,7 +32,7 @@ Without a window, the session authenticates the head unit, offers the phone no s
 
 - The computer runs Linux.
 - The fake phone procedure was run with OpenSSL 3.0.13 on Linux Mint 22.3.
-- The application has run against one real phone over USB. With a certificate it does not trust, accessory mode, the USB transport and reconnection work, but authentication does not ([TC-902 and TC-903](verification.md#manual-test-cases)). With a certificate it trusts, authentication and service discovery also succeed, including reconnection after a lost link and after a physical USB unplug and replug ([TC-901 and TC-904](verification.md#manual-test-cases)); see [Need to Confirm](#need-to-confirm) for where that certificate came from.
+- The application has run against one real phone over USB. With a certificate it does not trust, accessory mode, the USB transport and reconnection work, but authentication does not ([TC-902 and TC-903](verification.md#manual-test-cases)). With a certificate it trusts, authentication and service discovery also succeed, including reconnection after a lost link and after a physical USB unplug and replug ([TC-901 and TC-904](verification.md#manual-test-cases)); see [Need to Confirm](#need-to-confirm) for where that certificate came from. The phone's screen has also been shown in the window, without sound ([TC-905](verification.md#tc-905)).
 
 ## Get and build the code
 
@@ -124,7 +124,7 @@ The application does not check the certificate of the phone. See [Architecture: 
 
 ## Show the video
 
-The window is built only when asked for, with the `gstreamer` feature. It shows the phone's screen at 800 by 480 pixels, and takes the mouse or a touchscreen as touch. The window has not been tried with a real phone.
+The window is built only when asked for, with the `gstreamer` feature. It shows the phone's screen at 800 by 480 pixels, and takes the mouse or a touchscreen as touch. One real phone has been shown in the window and has taken touch ([TC-905 and TC-906](verification.md#manual-test-cases)).
 
 Run the application with your files and the ID of the phone:
 
@@ -143,7 +143,7 @@ touch: up 0 at 412,230
 
 The fake phone uses the channels of the example application, sends the one picture 30 times a second and prints no other input. A file of your own must be H.264 with start codes, 800 by 480 pixels, with an access unit delimiter before each picture.
 
-`--sink <element>` at the end of the command names another GStreamer video sink; the default is `xvimagesink`. Which input a sink reports differs. This table comes from the functions that the plugins of GStreamer 1.24.2 use; see [Need to Confirm](#need-to-confirm), item 6:
+`--sink <element>` at the end of the command names another GStreamer video sink; the default is `xvimagesink`. Which input a sink reports differs. This table comes from the functions that the plugins of GStreamer 1.24.2 use; see [Need to Confirm](#need-to-confirm), item 5:
 
 | Sink | Mouse | Touchscreen |
 |---|---|---|
@@ -202,10 +202,9 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 2. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
 3. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
 4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The certificate used for [TC-901 and TC-904](verification.md#manual-test-cases) was borrowed by the developer for that check only; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
-5. Whether the window shows the video of a real phone and takes touches on it. Only the fake phone has been tried: the window opened and the video started on a Linux Mint 22.3 desktop, and no click or touch was made on it. Check with a phone and a display.
-6. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. No sink was tried. Check each with its input device.
-7. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart during the check of item 5.
-8. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check during item 5.
+5. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. One run took touch in the window ([TC-906](verification.md#tc-906)), but its sink and input device are not recorded. Check each sink with its input device.
+6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
+7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
 
 ## Related documents
 

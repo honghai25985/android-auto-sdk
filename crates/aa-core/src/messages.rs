@@ -1,4 +1,5 @@
-//! The protobuf bodies of the control, video, input and sensor messages.
+//! The protobuf bodies of the control, video, audio, input and sensor
+//! messages.
 //!
 //! Responsibilities: the fields of each body that the session reads or writes.
 //!
@@ -13,7 +14,9 @@
 //! (`control.proto`, `service_discovery.proto`, `media.proto`, `video.proto`,
 //! `input.proto` and `sensor.proto` in `native/crates/livi-aa-proto/proto`),
 //! openauto's `VideoService.cpp`, `SensorService.cpp` and `InputService.cpp`,
-//! and aasdk at `046b3b3`. Based on LIVI by Lasse Heitgres
+//! aasdk at `046b3b3` and, for audio and focus, openauto at `aa90412`
+//! (`ServiceFactory.cpp`, `AudioService.cpp`, `AudioInputService.cpp` and
+//! `AndroidAutoEntity.cpp`). Based on LIVI by Lasse Heitgres
 //! (<https://github.com/f-io/LIVI>).
 
 /// Answer to the phone's service discovery request.
@@ -66,17 +69,26 @@ pub(crate) struct ServiceEntry {
     /// Set for a touchscreen.
     #[prost(message, optional, tag = "4")]
     pub(crate) input_source: Option<InputSource>,
-    /// Set for a video output.
+    /// Set for a video or audio output.
     #[prost(message, optional, tag = "3")]
     pub(crate) media_sink: Option<MediaSink>,
+    /// Set for a microphone.
+    #[prost(message, optional, tag = "5")]
+    pub(crate) media_source: Option<MediaSource>,
 }
 
-/// Descriptor of a video output.
+/// Descriptor of a video or audio output.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct MediaSink {
     /// Codec of the stream.
     #[prost(int32, optional, tag = "1")]
     pub(crate) codec: Option<i32>,
+    /// What an audio output plays: 1 speech, 2 system sounds, 3 media.
+    #[prost(int32, optional, tag = "2")]
+    pub(crate) stream_type: Option<i32>,
+    /// The formats of an audio output.
+    #[prost(message, repeated, tag = "3")]
+    pub(crate) audio: Vec<AudioFormat>,
     /// The videos the head unit can show.
     #[prost(message, repeated, tag = "4")]
     pub(crate) video: Vec<VideoEntry>,
@@ -91,6 +103,13 @@ pub(crate) struct VideoEntry {
     /// 1 for 60, 2 for 30 frames per second.
     #[prost(int32, optional, tag = "2")]
     pub(crate) frame_rate: Option<i32>,
+    /// Pixels of the width that the head unit leaves unused. openauto's
+    /// message requires both margins.
+    #[prost(int32, optional, tag = "3")]
+    pub(crate) margin_width: Option<i32>,
+    /// Pixels of the height that the head unit leaves unused.
+    #[prost(int32, optional, tag = "4")]
+    pub(crate) margin_height: Option<i32>,
     /// Pixel density, in dots per inch.
     #[prost(uint32, optional, tag = "5")]
     pub(crate) density_dpi: Option<u32>,
@@ -350,6 +369,74 @@ pub(crate) struct PingSettings {
     /// Time between pings, in milliseconds.
     #[prost(uint32, optional, tag = "2")]
     pub(crate) interval_ms: Option<u32>,
+}
+
+/// A format of uncompressed audio.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct AudioFormat {
+    /// Samples a second.
+    #[prost(uint32, required, tag = "1")]
+    pub(crate) sampling_rate_hz: u32,
+    /// Bits of one sample.
+    #[prost(uint32, required, tag = "2")]
+    pub(crate) bits_per_sample: u32,
+    /// 1 for mono, 2 for stereo.
+    #[prost(uint32, required, tag = "3")]
+    pub(crate) channel_count: u32,
+}
+
+/// Descriptor of a microphone.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MediaSource {
+    /// Codec of what it records.
+    #[prost(int32, optional, tag = "1")]
+    pub(crate) codec: Option<i32>,
+    /// Format of what it records.
+    #[prost(message, optional, tag = "2")]
+    pub(crate) audio: Option<AudioFormat>,
+}
+
+/// The phone asks to open or close the microphone.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MicrophoneRequest {
+    /// Whether to open it.
+    #[prost(bool, required, tag = "1")]
+    pub(crate) open: bool,
+}
+
+/// Answer to a microphone request.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MicrophoneResponse {
+    /// 0 for success.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) status: i32,
+    /// Session of what is recorded.
+    #[prost(int32, optional, tag = "2")]
+    pub(crate) session_id: Option<i32>,
+}
+
+/// The phone asks for or gives back the audio focus.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct AudioFocusRequest {
+    /// 1 gain, 2 and 3 gain for a while, 4 release.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) request_type: i32,
+}
+
+/// Who holds the audio focus.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct AudioFocusNotification {
+    /// 1 held, 2 held for a while, 3 not held.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) focus_state: i32,
+}
+
+/// Who guides the driver.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct NavigationFocus {
+    /// 2 for the phone.
+    #[prost(uint32, optional, tag = "1")]
+    pub(crate) focus_type: Option<u32>,
 }
 
 #[cfg(test)]

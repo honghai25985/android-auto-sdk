@@ -4,9 +4,10 @@
 //! Responsibilities: the descriptors of all services and the video channel.
 //!
 //! Does not own: opening channels, encryption or the session (see the engine),
-//! input and sensors (see `controls`), or decoding the media.
+//! input and sensors (see `controls`), audio (see `audio`), or decoding the
+//! media.
 //!
-//! Dependencies: the engine, its `controls` submodule, the message bodies and
+//! Dependencies: the engine, its `controls` and `audio` submodules, the message bodies and
 //! the service settings.
 //!
 //! Constraints: no I/O. Bodies come from the phone and are untrusted.
@@ -20,7 +21,7 @@ use std::collections::BTreeMap;
 
 use prost::Message as _;
 
-use super::{CloseReason, Engine, Event, controls};
+use super::{CloseReason, Engine, Event, audio, controls};
 use crate::messages::{
     MediaAck, MediaConfig, MediaSetup, MediaSink, MediaStart, ServiceEntry, VideoEntry,
     VideoFocusNotification, VideoFocusRequest,
@@ -28,19 +29,19 @@ use crate::messages::{
 use crate::{CoreError, FrameRate, Resolution, Service, ServiceKind, VideoConfig};
 
 /// Media data that starts with its timestamp.
-const DATA: u16 = 0;
+pub(super) const DATA: u16 = 0;
 /// Media data without a timestamp: the codec configuration.
-const CODEC_CONFIG: u16 = 1;
+pub(super) const CODEC_CONFIG: u16 = 1;
 /// Request to set up a media channel.
-const SETUP: u16 = 0x8000;
+pub(super) const SETUP: u16 = 0x8000;
 /// Start of a media stream.
-const START: u16 = 0x8001;
+pub(super) const START: u16 = 0x8001;
 /// End of a media stream.
-const STOP: u16 = 0x8002;
+pub(super) const STOP: u16 = 0x8002;
 /// Answer to [`SETUP`].
-const CONFIG: u16 = 0x8003;
+pub(super) const CONFIG: u16 = 0x8003;
 /// Acknowledgement of media data.
-const ACK: u16 = 0x8004;
+pub(super) const ACK: u16 = 0x8004;
 /// Request of the phone for video focus.
 const FOCUS_REQUEST: u16 = 0x8007;
 /// Who has video focus.
@@ -49,7 +50,7 @@ const FOCUS_NOTIFICATION: u16 = 0x8008;
 /// Codec value of H.264 baseline.
 const CODEC_H264: i32 = 3;
 /// Configuration status: ready.
-const CONFIG_READY: i32 = 2;
+pub(super) const CONFIG_READY: i32 = 2;
 /// Focus mode: the phone's screen is shown.
 const FOCUS_PROJECTED: i32 = 1;
 /// Focus modes that ask for the head unit's own screen, for good or for a
@@ -57,7 +58,7 @@ const FOCUS_PROJECTED: i32 = 1;
 const FOCUS_NATIVE: [i32; 2] = [2, 3];
 /// Messages the phone may send ahead of an acknowledgement. Source: openauto
 /// and LIVI both state 1.
-const MAX_UNACKED: u32 = 1;
+pub(super) const MAX_UNACKED: u32 = 1;
 /// Phones from this major protocol version on send without waiting for
 /// acknowledgements (LIVI; unverified).
 const FIRST_ACKLESS_MAJOR: u16 = 6;
@@ -70,7 +71,7 @@ pub(super) struct State {
     /// Major version of the phone.
     pub(super) phone_major: u16,
     /// Session ID of each channel whose stream runs.
-    streams: BTreeMap<u8, i32>,
+    pub(super) streams: BTreeMap<u8, i32>,
     /// What the sensor and input services remember.
     pub(super) controls: super::controls::State,
 }
@@ -87,6 +88,8 @@ pub(super) fn entry(service: Service) -> ServiceEntry {
         ServiceKind::Video(config) => entry.media_sink = Some(video_sink(config)),
         ServiceKind::Touch(config) => entry.input_source = Some(controls::input_source(config)),
         ServiceKind::Sensors => entry.sensor_source = Some(controls::sensor_source()),
+        ServiceKind::Audio(stream) => entry.media_sink = Some(audio::audio_sink(stream)),
+        ServiceKind::Microphone => entry.media_source = Some(audio::microphone()),
         ServiceKind::Opaque => {}
     }
     entry
@@ -105,9 +108,13 @@ fn video_sink(config: VideoConfig) -> MediaSink {
     };
     MediaSink {
         codec: Some(CODEC_H264),
+        stream_type: None,
+        audio: Vec::new(),
         video: vec![VideoEntry {
             resolution: Some(resolution),
             frame_rate: Some(frame_rate),
+            margin_width: Some(0),
+            margin_height: Some(0),
             density_dpi: Some(u32::from(config.density_dpi)),
             codec: Some(CODEC_H264),
         }],
@@ -144,6 +151,8 @@ impl Engine {
             Some(ServiceKind::Video(_)) => self.on_video(channel, id, body),
             Some(ServiceKind::Touch(_)) => self.on_input(channel, id, body.len()),
             Some(ServiceKind::Sensors) => self.on_sensor(channel, id, &body),
+            Some(ServiceKind::Audio(_)) => self.on_audio(channel, id, &body),
+            Some(ServiceKind::Microphone) => self.on_microphone(channel, id, &body),
             Some(ServiceKind::Opaque) | None => {
                 self.report(Event::Message { channel, id, body });
                 Ok(())
