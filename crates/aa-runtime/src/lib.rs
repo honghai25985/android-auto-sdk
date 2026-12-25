@@ -103,7 +103,8 @@ pub enum Attempt {
     /// Connect.
     Fresh,
     /// The link may hold an unfinished session, because the last one failed or
-    /// this is the first connection, after an earlier run of the program:
+    /// the host ended it, or this is the first connection, after an earlier run
+    /// of the program:
     /// reset the link, such as a USB device, before connecting. The runner then
     /// discards input that is left over.
     Recover,
@@ -430,9 +431,9 @@ fn judge(host: &mut impl Host, end: End, history: &mut History) -> Result<(Attem
                     }
                     Attempt::Recover
                 }
-                CloseReason::PhoneGoodbye { .. } | CloseReason::LocalShutdown if !stuck => {
-                    Attempt::Fresh
-                }
+                // The phone said it is done. After the host's own goodbye it
+                // may still have sent data, which a new session must not get.
+                CloseReason::PhoneGoodbye { .. } if !stuck => Attempt::Fresh,
                 _ => Attempt::Recover,
             };
             (attempt, accepted)

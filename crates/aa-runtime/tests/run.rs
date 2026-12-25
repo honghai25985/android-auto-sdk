@@ -277,11 +277,12 @@ impl Host for Script {
         Ok(Engine::new(limits, HeadUnit::default(), tls, now))
     }
 
-    /// Says goodbye if `hang_up` is set and the phone knows the services, as a
+    /// Says goodbye once if `hang_up` is set and the phone knows the services, as a
     /// host that sends on its own.
     fn drive(&mut self, engine: &mut Engine, now: Instant) {
         if self.hang_up && self.count("ServicesAdvertised") > 0 {
             engine.shutdown(now);
+            self.hang_up = false;
         }
     }
 
@@ -609,4 +610,28 @@ fn a_too_small_engine_gives_up() {
     let mut enough = Script::new([authenticated(&[Step::Stop])]);
     enough.inbound = Some(needed);
     assert_eq!(enough.run(), Ok(()));
+}
+
+/// After the host ends a session itself, what the phone had still sent is
+/// dropped before the next one.
+///
+/// Test case: TC-289
+/// Verifies: F-07
+#[test]
+fn a_hang_up_drops_leftover_input() {
+    let hang_up = authenticated(&[Step::Quiet, Step::Data(GOODBYE_RESPONSE)]);
+    // A frame of the old session waits in the second link.
+    let next = Some(vec![
+        Step::Data(GOODBYE_RESPONSE),
+        Step::Quiet,
+        Step::Data(VERSION_OK),
+        Step::Data(HANDSHAKE_DONE),
+        Step::Stop,
+    ]);
+    let mut host = Script::new([hang_up, next]);
+    host.hang_up = true;
+    assert_eq!(host.run(), Ok(()));
+    assert_eq!(host.attempts, [Attempt::Recover, Attempt::Recover]);
+    assert_eq!(host.count("Unexpected"), 0, "{:?}", host.reports);
+    assert_eq!(host.count("Authenticated"), 2, "{:?}", host.reports);
 }
