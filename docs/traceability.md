@@ -54,7 +54,7 @@ to tags in code or to the documents it reads.
 | [T-04](requirements.md#t-04) Reconnection should complete within 5 s after the transport is available. |  |  |  | planned |
 | [T-05](requirements.md#t-05) The SDK should run continuously for 24 h. |  |  |  | planned |
 | [T-06](requirements.md#t-06) The SDK should pass 1,000 connect and disconnect cycles. |  |  |  | planned |
-| [T-07](requirements.md#t-07) Supporting each target should need no source change in the protocol core. | [DS-01](architecture.md#ds-01-crates-and-dependency-rule) |  |  | planned |
+| [T-07](requirements.md#t-07) Supporting each target should need no source change in the protocol core. | [DS-01](architecture.md#ds-01-crates-and-dependency-rule) |  | [evidence](verification.md#evidence) | verified |
 
 ## Test cases
 

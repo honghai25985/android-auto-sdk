@@ -127,6 +127,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start, discovery, channel, ping and goodbye values in `engine.rs` and DS-09, the field numbers in `messages.rs`, the service values in `engine/services.rs`, `engine/controls.rs`, `engine/audio.rs` and `config.rs` (which also cite openauto) and DS-10, the timeouts, ping times and goodbye wait in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite LIVI and aasdk, and those of projecting also openauto, and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite LIVI and aasdk and are marked unverified. Review of `aa-example`: the pixel density given to the phone cites openauto with its file and revision and is marked unverified. No other crate has protocol facts. | pass |
 | D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | R-01 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
+| T-07 | Measured on 2026-12-26: the same `aa-core` source builds and runs on x86_64 and on a Raspberry Pi 4B (aarch64). It has no code for a particular target, and the work for the board did not change it. | pass |
 
 ## Manual test cases
 
@@ -214,7 +215,7 @@ TC-911 record:
 |---|---|
 | Computer | Raspberry Pi 4B, Debian, labwc, GStreamer 1.26.2, a Samsung phone over USB |
 | Developer report | Picture good, touch good, music good, smoothness possibly a little better than with software decoding |
-| Voice request | Not tried: the board has no microphone |
+| Voice request | Not tried: the board has no microphone. The developer chose to finish M5 without it |
 | Pinch zoom and taps | Pinch zoom was good. A menu that was touched and released at once opened right away |
 | Printed at start | `v4l2h264dec0: 1 initial frames were not dequeued: bug in decoder`; the session went on |
 | Decoder alone | In a separate measurement without a phone, `v4l2h264dec` gave out each of three pictures before the next was pushed |
