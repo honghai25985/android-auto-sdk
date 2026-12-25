@@ -6,6 +6,7 @@ The design of the Android Auto receiver SDK, for developers and integrators. Eac
 
 - [Prerequisites](#prerequisites)
 - [Assumptions](#assumptions)
+- [What belongs here](#what-belongs-here)
 - [Overview](#overview)
 - [DS-01 Crates and dependency rule](#ds-01-crates-and-dependency-rule)
 - [DS-02 No-I/O core](#ds-02-no-io-core)
@@ -28,6 +29,20 @@ Read the [requirements](requirements.md) for the meaning of the IDs.
 ## Assumptions
 
 No official receiver specification or Google-issued credentials are available.
+
+## What belongs here
+
+This document says what the SDK must do and how it is divided. [Design](design.md) says how the current code does it.
+
+| Content | Architecture (this document) | [Design](design.md) |
+|---|---|---|
+| Question it answers | What must be true? | How does the code do it? |
+| Structure | Crates and their dependencies | Source files and types |
+| Interfaces | Which ones an integrator implements, with samples | Their methods and how types relate |
+| Behavior | Protocol between phone and head unit, rules | Calls between types and functions |
+| Diagrams | Context, crates, states, protocol sequences | Class, call sequence and activity diagrams |
+| Requirement coverage | `DS-nn` sections | None |
+| Changes when | A rule, boundary or protocol fact changes | The code is restructured |
 
 ## Overview
 
@@ -111,74 +126,19 @@ flowchart TD
 
 The developer tool `xtask` stands alone ([DS-06](#ds-06-traceability)).
 
-The interfaces are Rust traits. Hollow arrows mean "implements".
+An integrator connects the SDK to a platform by implementing these interfaces.
 
-```mermaid
-classDiagram
-    direction LR
-    class VideoOutput {
-        <<trait>>
-        +restart()
-        +push(data, timestamp_us)
-        +check()
-    }
-    class TouchSource {
-        <<trait>>
-        +poll_touch()
-        +reset_touch()
-    }
-    class AudioOutput {
-        <<trait>>
-        +push(samples)
-        +set_volume(volume)
-    }
-    class AudioInput {
-        <<trait>>
-        +start()
-        +stop()
-        +poll()
-    }
-    class TransportReader {
-        <<trait>>
-        +read(buf, timeout)
-    }
-    class TransportWriter {
-        <<trait>>
-        +write_all(data, timeout)
-    }
-    VideoOutput <|.. GstDisplay
-    TouchSource <|.. GstDisplay
-    AudioOutput <|.. GstAudioOutput
-    AudioInput <|.. GstAudioInput
-    TransportReader <|.. ChunkReader
-    TransportWriter <|.. NusbOut
-    TransportReader <|.. Reader
-    TransportWriter <|.. Writer
-```
+| Interface | Must be implemented | Sample implementation |
+|---|---|---|
+| `Host` | To use the runner | `App` (`aa-example`) |
+| `TransportReader`, `TransportWriter` | Always | `ChunkReader`, `NusbOut` (`aa-adapter-usb`); `Reader`, `Writer` (`aa-adapter-tcp`) |
+| `Tls` | Always; `aa-tls` provides it | `Connection`, made by `TlsClient` (`aa-tls`) |
+| `VideoOutput` | For video | `GstDisplay` (`aa-adapter-gstreamer`) |
+| `TouchSource` | For touch | `GstDisplay` (`aa-adapter-gstreamer`) |
+| `AudioOutput` | For sound | `GstAudioOutput` (`aa-adapter-gstreamer`) |
+| `AudioInput` | For the microphone | `GstAudioInput` (`aa-adapter-gstreamer`) |
 
-The traits belong to `aa-platform`. The `Gst` types are in `aa-adapter-gstreamer`, `ChunkReader` and `NusbOut` in `aa-adapter-usb`, and `Reader` and `Writer` in `aa-adapter-tcp`.
-
-The example application puts the parts together. It is the host that the runner drives.
-
-```mermaid
-classDiagram
-    direction LR
-    class Host {
-        <<trait>>
-        +connect(attempt)
-        +engine(now)
-        +drive(engine, now)
-        +report(report)
-    }
-    Host <|.. App
-    App *-- TlsClient
-    App o-- Screen : window
-    App o-- Sound : speakers
-    App o-- AudioInput : microphone
-    Sound *-- "3" AudioOutput
-    VideoOutput <|-- Screen
-    TouchSource <|-- Screen
-```
+[Design](design.md) shows the types and calls behind them.
 
 | Crate | Responsibility |
 |---|---|
@@ -206,78 +166,6 @@ Rules:
 Covers: F-03, F-04, F-05, F-06, F-07, F-08, F-09, F-10, F-11, F-12, I-02, Q-01, Q-02
 
 The core must be a single-threaded state machine that performs no input or output (I/O) and never calls the operating system.
-
-```mermaid
-flowchart LR
-    In[Received bytes] --> Engine((Engine))
-    Time[Current time] --> Engine
-    Calls["Caller: touch, microphone, shutdown"] --> Engine
-    Engine --> Out[Bytes to send]
-    Engine --> Events[Typed events]
-    Engine --> Deadline[Next deadline]
-    Engine <-->|bytes| Tls["Tls interface"]
-```
-
-The main types of the core are these. A `Service` is one thing that the head unit offers to the phone.
-
-```mermaid
-classDiagram
-    direction LR
-    class Engine {
-        +receive(bytes, now)
-        +tick(now)
-        +shutdown(now)
-        +next_deadline()
-        +poll_transmit()
-        +poll_event()
-        +send_message(channel, id, body)
-        +send_touch()
-        +send_microphone(samples, now)
-        +set_night_mode(night)
-        +set_driving_restricted(restricted)
-    }
-    class Tls {
-        <<trait>>
-        +read_tls(input, plaintext)
-        +write_plaintext(plaintext)
-        +take_output(out)
-        +is_handshaking()
-    }
-    class ServiceKind {
-        <<enumeration>>
-        Opaque
-        Video
-        Touch
-        Sensors
-        Audio
-        Microphone
-    }
-    Engine *-- Limits
-    Engine *-- HeadUnit
-    Engine *-- Tls
-    Engine ..> Event : reports
-    HeadUnit *-- "0..*" Service
-    Service *-- ServiceKind
-```
-
-The runner owns the event loop and connects the core to the outside.
-
-```mermaid
-sequenceDiagram
-    participant T as Transport
-    participant R as Runner
-    participant E as Engine
-    participant H as Host
-    loop until the session ends
-        T->>R: bytes
-        R->>E: bytes and time
-        E-->>R: events
-        R->>H: events
-        H->>E: touch and microphone sound
-        E-->>R: bytes to send
-        R->>T: bytes
-    end
-```
 
 - All external data is untrusted. Buffers and queues must be bounded.
 - Time must enter the core as an argument, so that timeouts can be tested.
@@ -320,26 +208,7 @@ Covers: F-01
 
 The USB adapter must discover USB devices, switch the phone to accessory mode, and then hand a connected transport to the runner.
 
-```mermaid
-sequenceDiagram
-    participant R as Runner
-    participant A as USB adapter
-    participant P as Phone
-    R->>A: connect
-    opt after a failed session
-        A->>P: USB reset (phone still in accessory mode)
-        P-->>A: listed again, within a time limit
-    end
-    opt phone not in accessory mode
-        A->>P: AOA setup requests
-        P-->>A: reconnects in accessory mode
-    end
-    loop until it opens or the time limit passes
-        A->>P: open the accessory
-    end
-    A-->>R: connected transport
-```
-
+- If a phone is already in accessory mode, the adapter must open it without sending setup requests.
 - After a failed session, the adapter must reset the phone that is in accessory mode before it connects again, because accessory protocol requests have no effect on it. It must wait a limited time for the phone to be listed again.
 - Opening the accessory must be tried again until it succeeds or the time limit passes.
 
@@ -363,16 +232,6 @@ Covers: R-01, R-02, R-03, R-04
 
 `cargo xtask trace` must generate `docs/traceability.md`. The file is committed and not edited by hand.
 
-```mermaid
-flowchart LR
-    Req["requirements.md: IDs"] --> Xtask[cargo xtask trace]
-    Arch["architecture.md: DS-nn and Covers"] --> Xtask
-    Code["Code: Satisfies"] --> Xtask
-    Tests["Tests: Test case and Verifies"] --> Xtask
-    Ver["verification.md: manual tests, evidence, milestones"] --> Xtask
-    Xtask --> Matrix[traceability.md]
-```
-
 A requirement moves through three states.
 
 ```mermaid
@@ -387,6 +246,7 @@ stateDiagram-v2
 
 Rules for the sources:
 
+- The matrix must be built from `requirements.md`, the `DS-nn` headings and `Covers:` lines of `architecture.md`, `verification.md` and the tags in code and tests.
 - A tag starts a doc line. A list is on one line and has no empty entry. A table row starts with `|`.
 - A test function has no `Satisfies:` line, and a tagged test has no `ignore` or `cfg`. Test case IDs are unique and never reused, and so are requirement IDs.
 - Text in a comment that looks like a tag but is not read as one is an error.
@@ -431,18 +291,7 @@ The link carries frames. A channel is a numbered stream of messages that shares 
 | Total length | 4 | Only on a first frame that is not also the last one |
 | Payload | as stated | Message bytes; a message starts with a 2-byte message ID |
 
-The receive path checks every step.
-
-```mermaid
-flowchart LR
-    Bytes[Bytes] --> Decode["Decode frame"]
-    Decode --> Decrypt["Decrypt, if encrypted"]
-    Decrypt --> Join["Join frames per channel"]
-    Join --> Message[Message]
-    Decode -.->|"unknown flag, can never fit"| Reject[End the session]
-    Join -.->|"bad order, over a limit"| Reject
-```
-
+- A frame with an unknown flag, or one that can never fit in the input buffer, must end the session.
 - A sent message must be split into pieces of at most 16 KiB before encryption. An encrypted payload may be longer, up to what the length field can state.
 - Buffered input, one message and all unfinished messages together must be bounded.
 - The total length is only a hint. One over the message limit must be rejected.
@@ -496,21 +345,6 @@ stateDiagram-v2
     Version --> Closed: error or shutdown
     Handshake --> Closed: error or shutdown
     Discovery --> Closed: error
-```
-
-The runner starts the next session.
-
-```mermaid
-flowchart TD
-    Connect[Connect] --> Session[Session]
-    Session --> Ends{Why did it end?}
-    Ends -->|"version incompatible"| Stop[Give up]
-    Ends -->|"TLS failed twice, never accepted"| Stop
-    Ends -->|"goodbye or closed link"| Short[Pause]
-    Ends -->|other failure| Long[Pause]
-    Short --> Connect
-    Long --> Reset["Reset the link, drop old input"]
-    Reset --> Connect
 ```
 
 - The runner must connect again after a session ends, with a pause that grows to at most 5 seconds.
@@ -666,25 +500,7 @@ Sources: LIVI at `85a9bd2`; openauto at `aa90412` (`ServiceFactory.cpp`, `AudioS
 
 Covers: F-08, F-09, F-11, F-12, Q-01, Q-02
 
-`aa-platform` must define a video output, which takes the encoded stream, and a touch source, which gives touches in pixels of the video. `aa-adapter-gstreamer` shows the video, reads touches, plays and records. The video sink provides the window, so the project has no user interface code. Boxes marked "replaceable" come from the caller.
-
-```mermaid
-flowchart LR
-    subgraph video["Video"]
-        V1["appsrc"] --> V2["h264parse"] --> V3["decoder and sink (replaceable)"]
-    end
-    V3 -->|pointer events| Touch["TouchTracker"] --> Samples["Touches in video pixels"]
-```
-
-```mermaid
-flowchart LR
-    subgraph out["Audio output, one per stream"]
-        A1["appsrc"] --> A2["convert, resample, volume"] --> A3["sink (replaceable)"]
-    end
-    subgraph in["Microphone"]
-        M1["source (replaceable)"] --> M2["convert, resample"] --> M3["appsink"]
-    end
-```
+`aa-platform` must define a video output, which takes the encoded stream, and a touch source, which gives touches in pixels of the video. `aa-adapter-gstreamer` shows the video, reads touches, plays and records. The video sink provides the window, so the project has no user interface code.
 
 | Approach | Trade-off |
 |---|---|
@@ -692,15 +508,7 @@ flowchart LR
 | `gst-launch-1.0` as a subprocess | No dependency, but input events do not come back. |
 | Own window and decoder | Much more code and more dependencies. |
 
-Errors have two outcomes.
-
-```mermaid
-flowchart TD
-    Error[Problem] --> Kind{Where?}
-    Kind -->|"sink, closed window"| Program[End the program]
-    Kind -->|"rest of the pipeline, or over 4 MiB waiting"| Session["End the session, restart the stream"]
-    Session -->|"third in a row"| Program
-```
+Errors have two outcomes:
 
 - An error of the sink, such as a closed window, must end the program.
 - Another pipeline error, or more than 4 MiB of video waiting, must end only the session, so that the next one starts a new stream.
@@ -708,6 +516,7 @@ flowchart TD
 
 - Each piece of video is taken as one whole picture, so that it is shown at once.
 - By default the video must be decoded in software (`avdec_h264`). A hardware decoder can hold each picture until the next one arrives; `vah264dec` of GStreamer 1.24.2 did so.
+- The video decoder and sink, the audio sink and the microphone source must be replaceable.
 - A replaceable part is a `gst-launch-1.0` description. It may name any element, so it must come from whoever runs the program, never from the phone. A sink that cannot be used must be refused.
 - The adapter keeps what the protocol needs: the stream parser, the audio formats, the volume and the bounds.
 - No call may block on the video. At most 256 window events may wait; more are dropped, and then every finger is lifted.
@@ -732,6 +541,7 @@ flowchart TD
 
 ## Related documents
 
+- [Design](design.md): modules, types and call sequences of the code.
 - [Requirements](requirements.md)
 - [Verification](verification.md)
 - [USB setup](usb-setup.md)
