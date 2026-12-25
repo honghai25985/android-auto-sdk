@@ -132,7 +132,16 @@ Run the application with your files and the ID of the phone:
 cargo run -p aa-example --features gstreamer -- run --cert <certificate file> --key <key file> --device vvvv:pppp
 ```
 
-The window opens with the first picture. The fake phone sends no video, so no window opens against it. Close the window or press Enter to stop.
+The window opens with the first picture. Close the window or press Enter to stop.
+
+To try the window without a phone, follow [Run against the fake phone](#run-against-the-fake-phone), add `--video crates/aa-fake-phone/data/checkers.h264` to the command of step 2, and add `--features gstreamer` before `--` in the command of step 3. The window shows a checkerboard. Each click or touch on it prints a line in the terminal of the fake phone, such as:
+
+```text
+touch: down 0 at 412,230
+touch: up 0 at 412,230
+```
+
+The fake phone uses the channels of the example application, sends the one picture 30 times a second and prints no other input. A file of your own must be H.264 with start codes, 800 by 480 pixels, with an access unit delimiter before each picture.
 
 `--sink <element>` at the end of the command names another GStreamer video sink; the default is `xvimagesink`. Which input a sink reports differs. This table comes from the functions that the plugins of GStreamer 1.24.2 use; see [Need to Confirm](#need-to-confirm), item 6:
 
@@ -193,7 +202,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 2. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
 3. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
 4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The certificate used for [TC-901 and TC-904](verification.md#manual-test-cases) was borrowed by the developer for that check only; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
-5. Whether the window shows the video of a real phone and takes touches on it. Only a decoded test clip, without a window, and the fake phone have been tried. Check with a phone and a display.
+5. Whether the window shows the video of a real phone and takes touches on it. Only the fake phone has been tried: the window opened and the video started on a Linux Mint 22.3 desktop, and no click or touch was made on it. Check with a phone and a display.
 6. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. No sink was tried. Check each with its input device.
 7. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart during the check of item 5.
 8. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check during item 5.

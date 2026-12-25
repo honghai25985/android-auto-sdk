@@ -59,6 +59,7 @@ dependencies = [
  "aa-platform",
  "aa-runtime",
  "aa-tls",
+ "prost",
  "rcgen",
  "rustls",
 ]
