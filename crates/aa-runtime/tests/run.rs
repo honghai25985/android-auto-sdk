@@ -188,6 +188,8 @@ struct Script {
     reports: Vec<String>,
     /// Makes `engine` fail.
     no_tls: bool,
+    /// The inbound limit of the engine, if not the default.
+    inbound: Option<usize>,
     /// Makes `drive` end the session once the services are advertised.
     hang_up: bool,
     /// The timeout of every read.
@@ -268,12 +270,11 @@ impl Host for Script {
             });
         }
         let tls = Box::new(FakeTls::default());
-        Ok(Engine::new(
-            Limits::default(),
-            HeadUnit::default(),
-            tls,
-            now,
-        ))
+        let mut limits = Limits::default();
+        if let Some(bytes) = self.inbound {
+            limits = limits.with_max_inbound_bytes(bytes);
+        }
+        Ok(Engine::new(limits, HeadUnit::default(), tls, now))
     }
 
     /// Says goodbye if `hang_up` is set and the phone knows the services, as a
@@ -584,4 +585,28 @@ fn session_waits_are_short() {
     // The first read drops old input, before the session.
     let longest = waits.iter().skip(1).max().copied();
     assert!(longest <= Some(Duration::from_millis(10)), "{longest:?}");
+}
+
+/// An engine that cannot hold a read and the rest of a frame would fail when
+/// much data arrives at once, so the runner ends before it starts a session.
+///
+/// Test case: TC-287
+/// Verifies: F-07, Q-02
+#[test]
+fn a_too_small_engine_gives_up() {
+    let needed = 32 * 1024;
+    let mut host = Script::new([authenticated(&[])]);
+    host.inbound = Some(needed - 1);
+    assert_eq!(
+        host.run(),
+        Err(Fatal::InboundLimitTooSmall {
+            limit: needed - 1,
+            needed
+        })
+    );
+    assert!(host.sent(0).is_empty());
+
+    let mut enough = Script::new([authenticated(&[Step::Stop])]);
+    enough.inbound = Some(needed);
+    assert_eq!(enough.run(), Ok(()));
 }

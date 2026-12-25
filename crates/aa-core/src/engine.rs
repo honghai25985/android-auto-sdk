@@ -631,6 +631,14 @@ impl Engine {
         }
     }
 
+    /// Returns the limits that the engine was created with.
+    ///
+    /// Satisfies: Q-02, DS-09
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
     /// Returns the next frame to send, whole, or `None`. Never blocks.
     ///
     /// Satisfies: F-05, DS-09

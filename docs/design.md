@@ -284,6 +284,7 @@ classDiagram
         +shutdown(now)
         +next_deadline()
         +poll_transmit()
+        +limits()
         +poll_event()
         +send_message(channel, id, body)
         +send_touch(action, action_index, pointers, now)
@@ -586,6 +587,7 @@ classDiagram
         IncompatibleVersion
         Tls
         Setup
+        InboundLimitTooSmall
     }
     class run {
         <<function>>
@@ -648,7 +650,8 @@ What `judge` and `run` do with the end of a session:
 
 ```mermaid
 flowchart TD
-    Connect[Connect] --> Session[Session]
+    Connect[Connect] -->|"inbound limit below 32 KiB"| Stop
+    Connect --> Session[Session]
     Session --> Ends{Why did it end?}
     Ends -->|"version incompatible"| Stop[Give up]
     Ends -->|"TLS failed twice, never accepted"| Stop
@@ -662,7 +665,7 @@ flowchart TD
 Rules:
 
 - The runner must connect again after a session ends, with a pause that grows to at most **5 seconds**.
-- It must give up on an incompatible version, and on TLS failing **twice in a row** while no phone has accepted the head unit.
+- It must end when the failure would repeat: an incompatible version, TLS failing **twice in a row** before any phone accepted the head unit, TLS that cannot be set up, or an engine whose inbound limit is below **32 KiB**, one read and as much again for a waiting frame.
 - After a failed session, it must have the link reset and discard input that is left over. A closed link needs no reset. The first connection is treated as after a failure, because an earlier run may have left a session open.
 
 ## Example application
