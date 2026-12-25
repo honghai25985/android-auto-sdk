@@ -90,7 +90,7 @@ This table states how each requirement must be checked. It is a plan, not a resu
 | Measurement | T-01 to T-07 |
 | To be defined | F-17 |
 
-The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It also covers the session states up to the channels. It also covers goodbye.
+The Q-01 status covers the buffered input length, the frame header, the order and flags of fragments, and the presence of a message ID. It also covers the session states up to the channels, ping with the settings the phone sends, and goodbye.
 
 The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It also covers opening a channel and messages in both directions against a stand-in for TLS. It does not cover closing a channel or a real phone. The Q-02 status covers the input and reassembly buffers and the engine queues.
 

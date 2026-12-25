@@ -115,7 +115,9 @@ pub enum Event {
         /// Length of its body, in bytes.
         len: usize,
     },
-    /// The session ended. It is the last event.
+    /// The session ended. It is the last event. Frames may still wait, such as
+    /// a goodbye answer or a TLS alert: send what
+    /// [`Engine::poll_transmit`] returns before closing the connection.
     Closed(CloseReason),
 }
 
@@ -586,7 +588,7 @@ impl Engine {
     ///
     /// The reason to close the session.
     fn on_version(&mut self, body: &[u8]) -> Result<(), CloseReason> {
-        // Major, minor and status; settings that may follow are ignored.
+        // Major, minor and status; settings that may follow are read below.
         let Some(
             &[
                 major_high,
