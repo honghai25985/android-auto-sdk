@@ -87,7 +87,7 @@ struct App {
     screen: Option<Box<dyn Screen>>,
     /// Ends the program when true.
     stop: Arc<AtomicBool>,
-    /// Whether the window fell behind, so that the session has to end.
+    /// Whether the window lost the stream, so that the session has to end.
     behind: bool,
     /// Why the window ended.
     failure: Option<String>,
@@ -121,11 +121,18 @@ impl App {
         };
         match shown {
             Ok(()) => {}
-            Err(error @ VideoError::Full) => {
-                eprintln!("{error}; starting a new session");
-                self.behind = true;
-            }
-            Err(error) => self.end(&error),
+            Err(error) => self.fail(&error),
+        }
+    }
+
+    /// Ends the session if only the stream failed, so that the next one starts
+    /// a new stream, and the program if the window ended.
+    fn fail(&mut self, error: &VideoError) {
+        if matches!(error, VideoError::Full | VideoError::Stream(_)) {
+            eprintln!("{error}; starting a new session");
+            self.behind = true;
+        } else {
+            self.end(error);
         }
     }
 
@@ -135,11 +142,11 @@ impl App {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    /// Stops the program if the window has ended.
+    /// Acts on a failure that the window reports by itself.
     fn check_window(&mut self) {
         let checked = self.screen.as_mut().map(|screen| screen.check());
         if let Some(Err(error)) = checked {
-            self.end(&error);
+            self.fail(&error);
         }
     }
 }
@@ -475,6 +482,7 @@ mod tests {
     fn a_failing_window_ends_the_session_or_the_program() {
         for (error, stops) in [
             (VideoError::Full, false),
+            (VideoError::Stream("bad data".to_owned()), false),
             (VideoError::Closed("gone".to_owned()), true),
         ] {
             let (mut app, mut engine, mut phone, window) = running();

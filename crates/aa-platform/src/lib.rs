@@ -80,6 +80,9 @@ pub enum VideoError {
     /// The output is too far behind; the data was dropped. The stream cannot
     /// continue without it, so it has to be started again.
     Full,
+    /// The stream could not be decoded or shown. The output works again after
+    /// a restart.
+    Stream(String),
     /// The output ended, such as by a closed window, and takes no more data.
     Closed(String),
 }
@@ -93,6 +96,7 @@ impl fmt::Display for VideoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Full => f.write_str("the video output is too far behind"),
+            Self::Stream(reason) => write!(f, "the video stream failed: {reason}"),
             Self::Closed(reason) => write!(f, "the video output ended: {reason}"),
         }
     }
@@ -157,7 +161,8 @@ pub trait VideoOutput {
     ///
     /// # Errors
     ///
-    /// [`VideoError::Closed`] from the end on.
+    /// [`VideoError::Closed`] from the end on, and [`VideoError::Stream`]
+    /// once for a failed stream, which a restart clears.
     fn check(&mut self) -> Result<(), VideoError>;
 }
 

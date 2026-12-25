@@ -13,6 +13,8 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use aa_platform::{TouchSample, TouchSource, VideoError, VideoOutput};
@@ -26,8 +28,8 @@ use crate::{PointerEvent, TouchTracker};
 /// Most bytes of video that wait to be decoded (4 MiB, the largest message of
 /// the core by default). Project default.
 const MAX_WAITING_BYTES: u64 = 4 * 1024 * 1024;
-/// Most window events that wait to be read; more are dropped. Far above what
-/// arrives between two turns of a session loop.
+/// Most window events that wait to be read; more are dropped, and the fingers
+/// lifted. Far above what arrives between two turns of a session loop.
 const MAX_WAITING_EVENTS: usize = 256;
 /// Number of the mouse button that touches: the first.
 const FIRST_BUTTON: i32 = 1;
@@ -58,6 +60,10 @@ pub struct GstDisplay {
     source: AppSrc,
     /// Window events from `GStreamer`'s threads.
     events: Receiver<PointerEvent>,
+    /// Set when an event was dropped, which may have been a release.
+    lost: Arc<AtomicBool>,
+    /// The sink, whose errors end the window.
+    screen: gst::Element,
     /// The fingers that are down.
     tracker: TouchTracker,
     /// Touches made from events and not yet taken.
@@ -84,34 +90,20 @@ impl GstDisplay {
         if gst::ElementFactory::find(sink).is_none() {
             return Err(closed(format!("there is no video sink {sink}")));
         }
-        let description = format!(
-            "appsrc name=source is-live=true format=time do-timestamp=true \
-             caps=video/x-h264,stream-format=byte-stream \
-             ! h264parse ! decodebin name=decoder \
-             videoconvert name=convert ! {sink} name=screen"
-        );
-        let pipeline = gst::parse::launch(&description)
-            .map_err(closed)?
-            .downcast::<gst::Pipeline>()
-            .map_err(|_| closed("not a pipeline"))?;
-        let screen = pipeline
-            .by_name("screen")
-            .ok_or_else(|| closed("the sink is missing"))?;
-        // Show each picture at once: a late one is worse than an uneven pace.
-        if screen.has_property("sync") {
-            screen.set_property("sync", false);
-        }
-        link_decoder(&pipeline)?;
+        let (pipeline, screen) = build_pipeline(sink)?;
         let source = pipeline
             .by_name("source")
             .and_then(|element| element.downcast::<AppSrc>().ok())
             .ok_or_else(|| closed("the source is missing"))?;
         let (sender, events) = sync_channel(MAX_WAITING_EVENTS);
-        forward_events(&source, sender)?;
+        let lost = Arc::new(AtomicBool::new(false));
+        forward_events(&source, sender, Arc::clone(&lost))?;
         let display = Self {
             pipeline,
             source,
             events,
+            lost,
+            screen,
             tracker: TouchTracker::new(width, height),
             touches: VecDeque::new(),
             failure: None,
@@ -145,11 +137,15 @@ impl VideoOutput for GstDisplay {
     ///
     /// # Errors
     ///
-    /// [`VideoError::Closed`] if the pipeline failed or does not start.
+    /// [`VideoError::Closed`] if the window ended or the pipeline does not
+    /// start.
     ///
     /// Satisfies: F-08, DS-11
     fn restart(&mut self) -> Result<(), VideoError> {
-        self.check()?;
+        // A failed stream is what a restart is for.
+        if let Err(error @ VideoError::Closed(_)) = self.check() {
+            return Err(error);
+        }
         // Not `Null`, in which a sink gives its window up.
         self.set_state(gst::State::Ready)?;
         self.set_state(gst::State::Playing)
@@ -160,8 +156,9 @@ impl VideoOutput for GstDisplay {
     ///
     /// # Errors
     ///
-    /// [`VideoError::Full`] if more than 4 MiB already wait, and
-    /// [`VideoError::Closed`] if the pipeline failed.
+    /// [`VideoError::Full`] if more than 4 MiB already wait,
+    /// [`VideoError::Stream`] if the stream failed and
+    /// [`VideoError::Closed`] if the window ended.
     ///
     /// Satisfies: F-08, Q-02, DS-11
     fn push(&mut self, data: &[u8], _timestamp_us: Option<u64>) -> Result<(), VideoError> {
@@ -170,30 +167,46 @@ impl VideoOutput for GstDisplay {
             return Err(VideoError::Full);
         }
         let buffer = gst::Buffer::from_mut_slice(data.to_vec());
-        self.source.push_buffer(buffer).map(drop).map_err(closed)
+        self.source
+            .push_buffer(buffer)
+            .map(drop)
+            .map_err(|error| VideoError::Stream(error.to_string()))
     }
 
-    /// Returns the first error that the pipeline reported, such as a closed
-    /// window.
+    /// Takes the errors that the pipeline reported. One of the sink, such as a
+    /// closed window, stays; one of another element ends only the stream.
     ///
     /// # Errors
     ///
-    /// [`VideoError::Closed`] with it.
+    /// [`VideoError::Closed`] for the first, [`VideoError::Stream`] for the
+    /// second.
     ///
     /// Satisfies: F-07, F-08, DS-11
     fn check(&mut self) -> Result<(), VideoError> {
-        if self.failure.is_none() {
-            let message = self
-                .pipeline
-                .bus()
-                .and_then(|bus| bus.pop_filtered(&[gst::MessageType::Error]));
-            if let Some(gst::MessageView::Error(error)) = message.as_ref().map(|m| m.view()) {
-                self.failure = Some(error.error().to_string());
+        let mut stream = None;
+        while let Some(message) = self
+            .pipeline
+            .bus()
+            .and_then(|bus| bus.pop_filtered(&[gst::MessageType::Error]))
+        {
+            let gst::MessageView::Error(error) = message.view() else {
+                continue;
+            };
+            let reason = error.error().to_string();
+            let of_sink = message.src().is_some_and(|source| {
+                source == self.screen.upcast_ref::<gst::Object>()
+                    || source.has_as_ancestor(&self.screen)
+            });
+            if of_sink {
+                self.failure.get_or_insert(reason);
+            } else {
+                stream.get_or_insert(reason);
             }
         }
-        self.failure
-            .as_ref()
-            .map_or(Ok(()), |reason| Err(closed(reason)))
+        if let Some(reason) = &self.failure {
+            return Err(closed(reason));
+        }
+        stream.map_or(Ok(()), |reason| Err(VideoError::Stream(reason)))
     }
 }
 
@@ -205,6 +218,10 @@ impl TouchSource for GstDisplay {
         while let Ok(event) = self.events.try_recv() {
             self.touches.extend(self.tracker.handle(event));
         }
+        if self.lost.swap(false, Ordering::Relaxed) {
+            self.touches
+                .extend(self.tracker.handle(PointerEvent::Cancel));
+        }
         self.touches.pop_front()
     }
 
@@ -213,6 +230,7 @@ impl TouchSource for GstDisplay {
     /// Satisfies: F-07, F-09, DS-11
     fn reset_touch(&mut self) {
         while self.events.try_recv().is_ok() {}
+        self.lost.store(false, Ordering::Relaxed);
         self.tracker.handle(PointerEvent::Cancel);
         self.touches.clear();
     }
@@ -226,43 +244,52 @@ impl Drop for GstDisplay {
     }
 }
 
+/// Returns a stopped pipeline that decodes into the element `sink`, and that
+/// element.
+///
+/// # Errors
+///
+/// [`VideoError::Closed`] if it cannot be built.
+fn build_pipeline(sink: &str) -> Result<(gst::Pipeline, gst::Element), VideoError> {
+    // `alignment=au`: each piece of the stream is a whole picture, so it is
+    // shown without waiting for the next one. That the phone sends one picture
+    // per message is unverified. The decoder is the software one: a hardware
+    // one, such as `vah264dec` 1.24, holds each picture until the next arrives.
+    let description = format!(
+        "appsrc name=source is-live=true format=time do-timestamp=true \
+         caps=video/x-h264,stream-format=byte-stream,alignment=au \
+         ! h264parse ! avdec_h264 name=decoder ! videoconvert ! {sink} name=screen"
+    );
+    let pipeline = gst::parse::launch(&description)
+        .map_err(closed)?
+        .downcast::<gst::Pipeline>()
+        .map_err(|_| closed("not a pipeline"))?;
+    let screen = pipeline
+        .by_name("screen")
+        .ok_or_else(|| closed("the sink is missing"))?;
+    // Show each picture at once: a late one is worse than an uneven pace.
+    if screen.has_property("sync") {
+        screen.set_property("sync", false);
+    }
+    Ok((pipeline, screen))
+}
+
 /// Returns the error of an output that cannot go on because of `reason`.
 fn closed(reason: impl fmt::Display) -> VideoError {
     VideoError::Closed(reason.to_string())
 }
 
-/// Links the output of the decoder of `pipeline` to its converter, each time
-/// the decoder makes one: it makes a new one after a restart, which a link
-/// written in the pipeline description would not follow.
-///
-/// # Errors
-///
-/// [`VideoError::Closed`] if an element is missing.
-fn link_decoder(pipeline: &gst::Pipeline) -> Result<(), VideoError> {
-    let element = |name: &str| {
-        pipeline
-            .by_name(name)
-            .ok_or_else(|| closed(format!("the element {name} is missing")))
-    };
-    let input = element("convert")?
-        .static_pad("sink")
-        .ok_or_else(|| closed("the converter has no input"))?;
-    element("decoder")?.connect_pad_added(move |_, output| {
-        // A failure stops the stream, which the bus then reports.
-        if !input.is_linked() {
-            let _ = output.link(&input);
-        }
-    });
-    Ok(())
-}
-
 /// Sends the pointer events that travel up to `source` to `sender`. They are
-/// dropped while the queue is full.
+/// dropped while the queue is full, and `lost` is set.
 ///
 /// # Errors
 ///
 /// [`VideoError::Closed`] if `source` cannot be watched.
-fn forward_events(source: &AppSrc, sender: SyncSender<PointerEvent>) -> Result<(), VideoError> {
+fn forward_events(
+    source: &AppSrc,
+    sender: SyncSender<PointerEvent>,
+    lost: Arc<AtomicBool>,
+) -> Result<(), VideoError> {
     let pad = source
         .static_pad("src")
         .ok_or_else(|| closed("the source has no output"))?;
@@ -273,7 +300,9 @@ fn forward_events(source: &AppSrc, sender: SyncSender<PointerEvent>) -> Result<(
             .and_then(|event| pointer_event(&event));
         if let Some(event) = event {
             // See above; the caller must not hold GStreamer's thread up.
-            let _ = sender.try_send(event);
+            if sender.try_send(event).is_err() {
+                lost.store(true, Ordering::Relaxed);
+            }
         }
         gst::PadProbeReturn::Ok
     })

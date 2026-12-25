@@ -289,7 +289,7 @@ Video is H.264 baseline in one size and frame rate that the caller chooses.
 | Configuration | Head unit | `0x8003` | Status 2 (ready), 1 unacknowledged message, configuration 0 |
 | Acknowledgement | Head unit | `0x8004` | Session ID, count 1 |
 | Video focus request | Phone | `0x8007` | Mode: 1 projected, 2 and 3 the screen of the head unit, 4 projected without input focus |
-| Video focus | Head unit | `0x8008` | Mode 1, whether unsolicited |
+| Video focus | Head unit | `0x8008` | Mode 1, unsolicited false, also after a setup, as openauto's `VideoService.cpp` sends it; unverified |
 
 - After a setup the head unit must answer with the configuration and give the phone video focus. A setup for another codec must end the session.
 - Media data must reach the caller only between start and stop.
@@ -332,11 +332,17 @@ Covers: F-08, F-09, Q-01, Q-02
 | `gst-launch-1.0` as a subprocess | No dependency, but the input events do not come back. |
 | Own window and decoder | Much more code and more dependencies. |
 
+The stream must be decoded in software (`avdec_h264` of the libav plugins). A hardware decoder can hold each picture until the next one arrives, which leaves a screen that stops changing one picture behind; `vah264dec` of GStreamer 1.24.2 did so. This holds until hardware decoding is added in M5.
+
+That a phone sends one whole picture in each video message is unverified ([Need to Confirm](#need-to-confirm), item 11).
+
 The bindings must be behind a cargo feature that is off by default, so that the crate cross-compiles without `GStreamer` libraries.
 
 - A sink name that is not an element must be refused.
-- No call may block on the video. More than 4 MiB of video that waits to be decoded must end the session, so that the next one starts a new stream. At most 256 window events may wait; more are dropped.
+- No call may block on the video. More than 4 MiB of video that waits to be decoded must end the session, so that the next one starts a new stream. At most 256 window events may wait; more are dropped, and then every finger is lifted.
 - A new stream must restart the pipeline and keep its window.
+- An error of the sink, such as a closed window, must end the program. Another error of the pipeline must end only the session, so that the next one starts a new stream.
+- Each piece of the stream is taken as one whole picture, so that it is shown at once.
 - A closed window must be noticed without video, also between sessions, and must end the program.
 - A new session must start with no finger down.
 - At most ten fingers are followed, with small numbers that stay while they touch. A touch that begins outside the video is ignored, and one that leaves it stays at its edge.
@@ -354,6 +360,7 @@ The bindings must be behind a cargo feature that is off by default, so that the 
 8. Which fields of the service discovery response a current Android Auto release needs, and whether it accepts an empty service list. A missing field could stop the session after authentication. Check with a real phone.
 9. Whether a phone waits for an answer to its audio or navigation focus requests. The core reports them as unhandled. A waiting phone could stop sending media. Check with a real phone when audio is added.
 10. The messages of [DS-10](#ds-10-services) come from other projects and have not been exchanged with a phone. It is also open whether a phone on protocol 6 really sends video without acknowledgements, and whether it projects when no audio service is offered. A wrong rule would stop the video or the input. Check with a real phone.
+11. Whether a phone sends exactly one picture in each video message, as [DS-11](#ds-11-video-window) assumes. If not, the picture would be damaged. Check with a real phone.
 
 ## Related documents
 

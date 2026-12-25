@@ -144,7 +144,7 @@ The window opens with the first picture. The fake phone sends no video, so no wi
 
 `xvimagesink` and `ximagesink` are in the `gstreamer1.0-x` package, and `glimagesink` is in `gstreamer1.0-gl`. A sink that needs a user interface loop of its own, such as `gtksink`, does not work: the application runs none.
 
-The pictures that the window cannot decode in time are not skipped. If more than 4 MiB wait, the application ends the session, and the next session starts a new stream.
+The pictures that the window cannot decode in time are not skipped. If more than 4 MiB wait, or the stream cannot be decoded, the application ends the session, and the next session starts a new stream.
 
 ## What the application prints
 
@@ -158,7 +158,7 @@ Events go to standard output, failures to standard error. No key, message conten
 | `VideoStarted ...`, `VideoStopped ...` | The phone started or stopped its video |
 | `VideoFocusRequested ...` | The phone asked who has the screen |
 | `Unhandled ...` | The phone sent a message that the application does not handle |
-| `...; starting a new session` | The window fell behind (standard error) |
+| `...; starting a new session` | The window fell behind or could not decode the stream (standard error) |
 | `link lost: ...` | The connection failed |
 | `cannot reset the phone: ...` | The USB reset after a failed session did not work. The application still tries to connect |
 | `cannot connect: ...` | No connection; the reason follows |
@@ -196,6 +196,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 5. Whether the window shows the video of a real phone and takes touches on it. Only a decoded test clip, without a window, and the fake phone have been tried. Check with a phone and a display.
 6. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. No sink was tried. Check each with its input device.
 7. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart during the check of item 5.
+8. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check during item 5.
 
 ## Related documents
 

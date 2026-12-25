@@ -124,3 +124,76 @@ fn reset_forgets_fingers() {
     let _ = pad.push_event(NavigationEvent::new_mouse_button_release(1, 4.0, 2.0).build());
     assert_eq!(display.poll_touch(), None);
 }
+
+/// One picture reaches the sink without waiting for the next one, so that a
+/// screen that stops changing is shown as it is.
+///
+/// Test case: TC-214
+/// Verifies: F-08, Q-02
+#[test]
+fn one_picture_is_shown_at_once() {
+    let mut display = GstDisplay::new("fakesink", 800, 480).expect("display");
+    let sink = display.pipeline().by_name("screen").expect("sink");
+    let pad = sink.static_pad("sink").expect("pad");
+    let (sender, shown) = std::sync::mpsc::channel();
+    pad.add_probe(gstreamer::PadProbeType::BUFFER, move |_, _| {
+        let _ = sender.send(());
+        gstreamer::PadProbeReturn::Ok
+    })
+    .expect("probe");
+    // The stream as the phone sends it: the configuration, then one picture.
+    let starts: Vec<usize> = (0..STREAM.len() - 3)
+        .filter(|&at| STREAM[at..].starts_with(&[0, 0, 1]))
+        .collect();
+    // Types 1 to 5 of a NAL unit hold picture data.
+    let first = starts
+        .iter()
+        .position(|&at| (1..=5).contains(&(STREAM[at + 3] & 0x1f)))
+        .expect("picture");
+    let start = |index: usize| starts[index] - usize::from(STREAM[starts[index] - 1] == 0);
+    display
+        .push(&STREAM[..start(first)], None)
+        .expect("configuration");
+    display
+        .push(&STREAM[start(first)..start(first + 1)], Some(1))
+        .expect("picture");
+    assert_eq!(shown.recv_timeout(PATIENCE), Ok(()));
+}
+
+/// An error of the decoder ends the stream, not the window: a restart shows
+/// video again.
+///
+/// Test case: TC-215
+/// Verifies: F-07, F-08
+#[test]
+fn a_bad_stream_can_be_started_again() {
+    let mut display = GstDisplay::new("fakesink", 800, 480).expect("display");
+    let decoder = display.pipeline().by_name("decoder").expect("decoder");
+    gstreamer::element_error!(decoder, gstreamer::StreamError::Decode, ["bad data"]);
+    assert!(matches!(display.check(), Err(VideoError::Stream(_))));
+    assert_eq!(display.restart(), Ok(()));
+    assert_eq!(display.check(), Ok(()));
+}
+
+/// A finger whose release is lost because too many events waited is lifted.
+///
+/// Test case: TC-216
+/// Verifies: F-09, Q-02
+#[test]
+fn a_lost_release_lifts_the_finger() {
+    let mut display = GstDisplay::new("fakesink", 800, 480).expect("display");
+    let sink = display.pipeline().by_name("screen").expect("sink");
+    let pad = sink.static_pad("sink").expect("pad");
+    display.push(STREAM, Some(1)).expect("push");
+    wait_until(|| pad.current_caps().is_some());
+    let _ = pad.push_event(NavigationEvent::new_mouse_button_press(1, 4.0, 2.0).build());
+    for _ in 0..1000 {
+        let _ = pad.push_event(NavigationEvent::new_mouse_move(5.0, 2.0).build());
+    }
+    let _ = pad.push_event(NavigationEvent::new_mouse_button_release(1, 5.0, 2.0).build());
+    let touches: Vec<TouchSample> = std::iter::from_fn(|| display.poll_touch()).collect();
+    assert_eq!(
+        touches.last().map(|touch| touch.action),
+        Some(TouchAction::Up)
+    );
+}

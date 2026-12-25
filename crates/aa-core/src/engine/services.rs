@@ -191,7 +191,7 @@ impl Engine {
                 let request: VideoFocusRequest = decode(id, &body)?;
                 let mode = request.mode.unwrap_or(FOCUS_PROJECTED);
                 let native = FOCUS_NATIVE.contains(&mode);
-                self.send_focus(channel, false)?;
+                self.send_focus(channel)?;
                 self.report(Event::VideoFocusRequested { channel, native });
             }
             _ => self.ignore(channel, id, body.len()),
@@ -215,7 +215,7 @@ impl Engine {
             indices: vec![0],
         };
         self.send_service(channel, CONFIG, &config.encode_to_vec())?;
-        self.send_focus(channel, false)
+        self.send_focus(channel)
     }
 
     /// Passes media data to the caller and acknowledges it if the phone waits
@@ -259,10 +259,11 @@ impl Engine {
     /// # Errors
     ///
     /// The reason to close the session.
-    fn send_focus(&mut self, channel: u8, unsolicited: bool) -> Result<(), CloseReason> {
+    fn send_focus(&mut self, channel: u8) -> Result<(), CloseReason> {
         let focus = VideoFocusNotification {
             mode: Some(FOCUS_PROJECTED),
-            unsolicited: Some(unsolicited),
+            // openauto reports every focus as asked for. Unverified.
+            unsolicited: Some(false),
         };
         self.send_service(channel, FOCUS_NOTIFICATION, &focus.encode_to_vec())
     }
