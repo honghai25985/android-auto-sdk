@@ -30,7 +30,7 @@ The session has no video, audio or touch yet: it authenticates the head unit, an
 
 - The computer runs Linux.
 - The fake phone procedure was run with OpenSSL 3.0.13 on Linux Mint 22.3.
-- The application has run against one real phone over USB with a certificate it does not trust ([TC-902 and TC-903](verification.md#manual-test-cases)). Accessory mode, the USB transport and reconnection worked; authentication did not. No authenticated session with a real phone has been held, so [TC-901](verification.md#manual-test-cases) is still `not run`.
+- The application has run against one real phone over USB. With a certificate it does not trust, accessory mode, the USB transport and reconnection work, but authentication does not ([TC-902 and TC-903](verification.md#manual-test-cases)). With a certificate it trusts, authentication and service discovery also succeed, including reconnection after a lost link and after a physical USB unplug and replug ([TC-901 and TC-904](verification.md#manual-test-cases)). No certificate is shipped with the SDK or committed to the repository, and none should be; see [Need to Confirm](#need-to-confirm).
 
 ## Get and build the code
 
@@ -156,11 +156,10 @@ The application gives up after the last two messages, because connecting again w
 
 ## Need to Confirm
 
-1. Whether a real phone holds an authenticated session with this application, given a certificate it trusts. With a self-signed certificate made for testing only, one real phone entered accessory mode and exchanged the version messages, but the phone's Android Auto app refused the TLS handshake and showed "Communication error -7". No certificate trusted by a real phone was available to try further. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
-2. Whether resetting the phone over USB clears a failed session. No reset was tried with a phone. Cause a failure and check that a new session starts. If the phone cannot be opened after the reset, the application resets it again on each attempt; unplug the phone then.
-3. Whether an authenticated session starts again after unplugging and reconnecting the cable ([TC-901](verification.md#manual-test-cases)). This needs a certificate a real phone trusts, which TC-903 did not have.
-4. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
-5. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
+1. Whether resetting the phone over USB clears a failed session while the phone stays connected. When the phone was physically unplugged ([TC-901](verification.md#manual-test-cases)), the reset call ran but failed because the device was already gone, and the application recovered by re-discovering the phone once it returned; a failure that leaves the phone connected but stuck has still not been tried.
+2. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
+3. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
+4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The certificate used for [TC-901 and TC-904](verification.md#manual-test-cases) was borrowed by the developer for that check only; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
 
 ## Related documents
 
