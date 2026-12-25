@@ -53,7 +53,7 @@ The phone uses two vendor IDs: its own before the switch, and `18d1` in accessor
    SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="18d1", TAG+="uaccess"
    ```
 
-   The rule applies to every device of these vendors. The number in the file name must be lower than 73, because systemd processes the `uaccess` tag in its own file `73-seat-late.rules`.
+   The rule applies to every device of these vendors. The number in the file name must be lower than **73**, because systemd processes the `uaccess` tag in its own file `73-seat-late.rules`.
 
 2. Load the rule:
 
@@ -78,9 +78,9 @@ To undo this, delete the file and repeat steps 2 and 3.
    cargo run -p aa-example -- probe --device vvvv:pppp
    ```
 
-   If a device in accessory mode is already connected, the command opens that device and does not send the requests. Otherwise it asks the phone to switch, and then waits up to 10 seconds for it to come back.
+   If a device in accessory mode is already connected, the command opens that device and does not send the requests. Otherwise it asks the phone to switch, and then waits up to **10 seconds** for it to come back.
 
-4. On success, the command prints the new USB ID and ends with exit status 0:
+4. On success, the command prints the new USB ID and ends with exit status `0`:
 
    ```text
    accessory open: 18d1:2d00
@@ -94,14 +94,14 @@ Disconnect the phone when you finish. See item 4 in [Need to Confirm](#need-to-c
 
 ## Errors
 
-The command prints errors to standard error. The exit status is 1 for a USB error and 2 for a wrong command line.
+The command prints errors to standard error. The exit status is `1` for a USB error and `2` for a wrong command line.
 
 | Message | Meaning | Action |
 |---|---|---|
 | `USB permission denied; check the udev rules of the device` | The user has no write access to the phone. | Check both vendor IDs in the [udev rule](#allow-access-to-the-phone), then reconnect the phone. |
 | `no USB device found` | No connected device has the given ID, and none is in accessory mode. | [Find the ID](#find-the-usb-id-of-the-phone) again. |
 | `device does not support accessory mode` | The device does not answer as AOA defines. | Check that the ID belongs to the phone. |
-| `phone did not reconnect in accessory mode in time` | The phone did not appear in accessory mode within 10 seconds. The start request may also have failed. | Unlock and reconnect the phone, then try again. |
+| `phone did not reconnect in accessory mode in time` | The phone did not appear in accessory mode within **10 seconds**. The start request may also have failed. | Unlock and reconnect the phone, then try again. |
 | `USB operation failed: ...` | Another USB failure. The text after the colon gives the reason, such as a device that another program uses. | Close other programs that use the phone, then reconnect it. |
 
 ## Troubleshooting
@@ -115,7 +115,7 @@ The command prints errors to standard error. The exit status is 1 for a USB erro
 
 1. Whether the procedure works with other phones and Android versions. It has run with one phone only. Run it with your phone.
 2. Whether the udev rule gives access on other Linux distributions. It has worked on Linux Mint 22.3 only. Check it on the target distribution.
-3. Whether 10 seconds is long enough for other phones to come back. It was enough for the tested phone; the time was not measured. Check it with the phones you use.
+3. Whether **10 seconds** is long enough for other phones to come back. It was enough for the tested phone; the time was not measured. Check it with the phones you use.
 4. Whether disconnecting the phone always ends accessory mode. The check for a real switch depends on it. Compare the output of `lsusb` before and after with a phone.
 5. How long the phone stays in accessory mode after the command ends. It was still in that mode when `lsusb` ran afterwards. This limits how late `lsusb` can show the accessory ID. Check with a phone.
 

@@ -37,7 +37,7 @@ Rules:
 - `aa-tls` uses `rustls` and `ring`.
 - Each crate has its own `src/`; all except `aa-platform` have `tests/`.
 - The SDK must be a Cargo workspace in Rust, with a semantically versioned Rust API and no C or C++ API. It is built from source.
-- The minimum Rust version is 1.94, as Yocto 6.0 ships. Yocto 5.0 ships 1.75, so it needs the [meta-lts-mixins](https://git.yoctoproject.org/meta-lts-mixins/tree/?h=scarthgap/rust) `scarthgap/rust` layer, whose README says that not every Rust update is tested.
+- The minimum Rust version is **1.94**, as Yocto **6.0** ships. Yocto **5.0** ships **1.75**, so it needs the [meta-lts-mixins](https://git.yoctoproject.org/meta-lts-mixins/tree/?h=scarthgap/rust) `scarthgap/rust` layer, whose README says that not every Rust update is tested.
 - The Yocto layer must be `meta-aa-receiver/`.
 
 ## Modules
@@ -236,14 +236,14 @@ A full event queue or send queue closes the session.
 
 Rules:
 
-- The caller must pass at most 16 KiB per call and then take the events. The default limit of 1024 events is above what one call can produce.
+- The caller must pass at most **16 KiB** per call and then take the events. The default limit of **1024 events** is above what one call can produce.
 - Events and frames that wait, and bytes that wait to be read, must be bounded. Passing a limit ends the session.
 - The reason for the end must be reported once, without received data. Printed events must hold no message bytes.
 - After a TLS failure the TLS alert must stay ready to send.
-- The runner must let its host act on the running session at least every 10 ms, so that input is not held back.
+- The runner must let its host act on the running session at least every **10 ms**, so that input is not held back.
 - Media must reach the caller only between start and stop.
 - The caller gets one stop for each start. A repeated start and a stray stop are not reported. The end of the session also ends the stream, without a stop event.
-- A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has 1 to 10 pointers, a valid index and positions inside the touchscreen.
+- A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has **1 to 10 pointers**, a valid index and positions inside the touchscreen.
 - Driving status is unrestricted until the caller restricts it. A caller that knows the vehicle state must set it in every new session, or the phone allows everything while the vehicle moves.
 - A focus request must be answered at once, and the caller must learn of each audio focus request.
 - The caller gets the start, the timed data and the stop of each audio stream.
@@ -261,13 +261,13 @@ The link carries frames. A channel is a numbered stream of messages that shares 
 | Payload | as stated | Message bytes; a message starts with a 2-byte message ID |
 
 - A frame with an unknown flag, or one that can never fit in the input buffer, must end the session.
-- A sent message must be split into pieces of at most 16 KiB before encryption. An encrypted payload may be longer, up to what the length field can state.
+- A sent message must be split into pieces of at most **16 KiB** before encryption. An encrypted payload may be longer, up to what the length field can state.
 - Buffered input, one message and all unfinished messages together must be bounded.
 - The total length is only a hint. One over the message limit must be rejected.
 - A continuation without a first frame, and a first frame while the channel has an unfinished message, must be rejected.
 - Frames of different channels may interleave. Frames of one message must keep the same control and encrypted flags.
 
-Sources: the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 6.
+See [Need to Confirm](architecture.md#need-to-confirm), item 6.
 
 ## Session protocol
 
@@ -324,12 +324,12 @@ Message rules:
 
 Time rules:
 
-- The head unit must ping every 1.5 s. A session without any message for 5 s must end.
-- The phone may ask for other ping times in its version response. A time outside 100 ms to 60 s, or unreadable, keeps the default. The timeout is at least two intervals.
-- A session without a discovery request after 30 s must end.
-- A goodbye of the phone must be answered and ends the session. A shutdown by the caller must say goodbye and end on the answer or after 1 s, or at once before authentication. After its own goodbye the head unit ignores other messages.
+- The head unit must ping every **1.5 s**. A session without any message for **5 s** must end.
+- The phone may ask for other ping times in its version response. A time outside **100 ms** to **60 s**, or unreadable, keeps the default. The timeout is at least two intervals.
+- A session without a discovery request after **30 s** must end.
+- A goodbye of the phone must be answered and ends the session. A shutdown by the caller must say goodbye and end on the answer or after **1 s**, or at once before authentication. After its own goodbye the head unit ignores other messages.
 
-Sources: the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 2.
+See [Need to Confirm](architecture.md#need-to-confirm), item 2.
 
 ## Service protocol
 
@@ -360,8 +360,8 @@ sequenceDiagram
 ```
 
 - A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
-- A phone below protocol major 6 must get one acknowledgement (session ID, count 1) for each media message.
-- A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes 2 and 3 ask for the screen of the head unit; mode 4 is projected without input focus.
+- A phone below protocol major **6** must get one acknowledgement (session ID, count 1) for each media message.
+- A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes `2` and `3` ask for the screen of the head unit; mode `4` is projected without input focus.
 - The video focus is also sent unprompted after a setup, as another head unit implementation does.
 
 ### Touch and sensors
@@ -378,7 +378,7 @@ sequenceDiagram
     H->>P: [6] sensor value (0x8003), also on each change
 ```
 
-- Sensor type 10 is night mode, 13 is driving status (0 unrestricted, 31 fully restricted).
+- Sensor type `10` is night mode, `13` is driving status (`0` unrestricted, `31` fully restricted).
 - A sensor request must be answered with the response and then the current value. Night mode and driving status must be sent again when the caller changes them.
 - A request for a sensor that is not offered must not be answered.
 - F-10 asks for these sensors if the protocol needs them. Existing head unit implementations offer them, so this project treats them as required.
@@ -387,12 +387,12 @@ sequenceDiagram
 
 | Service | PCM format, 16 bits | Stream type |
 |---|---|---|
-| Media output | 48000 Hz, stereo | 3 |
-| Speech output | 16000 Hz, mono | 1 |
-| System output | 16000 Hz, mono | 2 |
-| Microphone | 16000 Hz, mono | None |
+| Media output | **48000 Hz**, stereo | `3` |
+| Speech output | **16000 Hz**, mono | `1` |
+| System output | **16000 Hz**, mono | `2` |
+| Microphone | **16000 Hz**, mono | None |
 
-An audio or microphone setup must be answered as a video setup, without video focus. The codec must be PCM. A phone below protocol major 5 must get one acknowledgement for each audio message.
+An audio or microphone setup must be answered as a video setup, without video focus. The codec must be PCM. A phone below protocol major **5** must get one acknowledgement for each audio message.
 
 ```mermaid
 sequenceDiagram
@@ -410,7 +410,7 @@ sequenceDiagram
     P->>H: [8] stop (0x8002)
 ```
 
-Audio focus requests are 1 gain, 2 and 3 gain for a while (3 over lowered sound) and 4 release. The answers are 1 held, 2 held for a while and 3 not held.
+Audio focus requests are `1` gain, `2` and `3` gain for a while (`3` over lowered sound) and `4` release. The answers are `1` held, `2` held for a while and `3` not held.
 
 ```mermaid
 sequenceDiagram
@@ -430,7 +430,7 @@ sequenceDiagram
 - Recorded sound must be refused while it is closed.
 - Nothing may be recorded unless the phone has the microphone open. A session that ends must stop the recording.
 
-Sources: the code comments. The microphone response has two known forms; the choice is recorded in the code. See [Need to Confirm](architecture.md#need-to-confirm), items 9 and 10.
+See [Need to Confirm](architecture.md#need-to-confirm), items 9 and 10.
 
 ## Runner
 
@@ -535,8 +535,8 @@ flowchart TD
 
 Rules:
 
-- The runner must connect again after a session ends, with a pause that grows to at most 5 seconds.
-- It must give up on an incompatible version, and on TLS failing twice in a row while no phone has accepted the head unit.
+- The runner must connect again after a session ends, with a pause that grows to at most **5 seconds**.
+- It must give up on an incompatible version, and on TLS failing **twice in a row** while no phone has accepted the head unit.
 - After a failed session, it must have the link reset and discard input that is left over. A closed link needs no reset.
 
 ## Example application
@@ -610,7 +610,7 @@ sequenceDiagram
     end
 ```
 
-If the video falls behind (`VideoError::Full` or `Stream`), `drive` shuts the session down. After three such sessions in a row, `App` ends the program.
+If the video falls behind (`VideoError::Full` or `Stream`), `drive` shuts the session down. After **three such sessions** in a row, `App` ends the program.
 
 An error of the video ends the session or the program.
 
@@ -625,8 +625,8 @@ flowchart TD
 Rules:
 
 - The example application must read the credentials from file paths given on the command line or in its configuration.
-- The example application must lower media to 0.2 of its loudness while speech plays or the phone holds the focus for lowered sound.
-- After three sessions in a row that ended for the video, the program must end and say so. A minute of video without a failure must start the count again.
+- The example application must lower media to **0.2** of its loudness while speech plays or the phone holds the focus for lowered sound.
+- After **three sessions in a row** that ended for the video, the program must end and say so. **A minute** of video without a failure must start the count again.
 
 Error handling:
 
@@ -686,7 +686,7 @@ sequenceDiagram
     D-->>A: one TouchSample
 ```
 
-`GstAudioOutput` stamps each buffer with its play time, 60 ms ahead after a gap, and drops sound that would be more than 1 second ahead. `GstAudioInput` records only between `start` and `stop`.
+`GstAudioOutput` stamps each buffer with its play time, **60 ms** ahead after a gap, and drops sound that would be more than **1 second** ahead. `GstAudioInput` records only between `start` and `stop`.
 
 The replaceable parts sit at the end of each output pipeline and at the start of the microphone pipeline.
 
@@ -710,14 +710,14 @@ flowchart LR
 
 Rules:
 
-- The adapter must play each stream as it arrives, also after a pause. More than one second of waiting audio must be dropped.
-- More than 4 MiB of video waiting counts as a backlog.
+- The adapter must play each stream as it arrives, also after a pause. More than **one second** of waiting audio must be dropped.
+- More than **4 MiB** of video waiting counts as a backlog.
 - Each piece of video is taken as one whole picture, so that it is shown at once.
 - By default the video must be decoded in software (`avdec_h264`). A hardware decoder can hold each picture until the next one arrives; `vah264dec` of GStreamer 1.24.2 did so.
 - The adapter keeps what the protocol needs: the stream parser, the audio formats, the volume and the bounds.
-- No call may block on the video. At most 256 window events may wait; more are dropped, and then every finger is lifted.
+- No call may block on the video. At most **256 window events** may wait; more are dropped, and then every finger is lifted.
 - A new stream must restart the pipeline and keep its window. A closed window must be noticed without video, also between sessions.
-- A new session must start with no finger down. At most ten fingers are followed, with small numbers that stay while they touch. A touch that begins outside the video is ignored, and one that leaves it stays at its edge.
+- A new session must start with no finger down. At most **ten fingers** are followed, with small numbers that stay while they touch. A touch that begins outside the video is ignored, and one that leaves it stays at its edge.
 - Once a touchscreen is seen, the mouse pointer that follows it must not count.
 - The `GStreamer` bindings must be behind a cargo feature that is off by default, so that the crate cross-compiles without `GStreamer` libraries.
 - A replaceable part is a `gst-launch-1.0` description. A sink that cannot be used must be refused.

@@ -57,7 +57,7 @@ A semantic version tells users whether a new release breaks their code.
 | <a id="i-03"></a>I-03 | The SDK must build natively for x86_64 and cross-compile for ARM64. | M1 |
 | <a id="i-04"></a>I-04 | The protocol core must not depend on OS, board, multimedia or graphical user interface (GUI) crates. | M1 |
 | <a id="i-05"></a>I-05 | The SDK must ship a fake phone peer (a program that acts as the phone) and session replay. | M2 |
-| <a id="i-07"></a>I-07 | The SDK must provide one Yocto layer, compatible with Yocto 6.0 (wrynose) and 5.0 (scarthgap), that builds the example application for x86_64 and Raspberry Pi 4B images. | M6 |
+| <a id="i-07"></a>I-07 | The SDK must provide one Yocto layer, compatible with Yocto **6.0** (wrynose) and 5.0 (scarthgap), that builds the example application for x86_64 and Raspberry Pi 4B images. | M6 |
 
 ## Quality requirements
 
@@ -75,17 +75,17 @@ These targets are goals. They are measured and reported in milestone M7 (T-07 in
 
 | ID | Requirement | Milestone |
 |---|---|---|
-| <a id="t-01"></a>T-01 | The SDK should reach 1080p at 60 frames per second if the hardware allows it. | M7 |
-| <a id="t-02"></a>T-02 | Touch-to-display delay should be at most 150 ms. | M7 |
-| <a id="t-03"></a>T-03 | Audio/video synchronization error should be at most 50 ms. | M7 |
-| <a id="t-04"></a>T-04 | Reconnection should complete within 5 s after the transport is available. | M7 |
-| <a id="t-05"></a>T-05 | The SDK should run continuously for 24 h. | M7 |
-| <a id="t-06"></a>T-06 | The SDK should pass 1,000 connect and disconnect cycles. | M7 |
+| <a id="t-01"></a>T-01 | The SDK should reach **1080p** at **60 frames per second** if the hardware allows it. | M7 |
+| <a id="t-02"></a>T-02 | Touch-to-display delay should be at most **150 ms**. | M7 |
+| <a id="t-03"></a>T-03 | Audio/video synchronization error should be at most **50 ms**. | M7 |
+| <a id="t-04"></a>T-04 | Reconnection should complete within **5 s** after the transport is available. | M7 |
+| <a id="t-05"></a>T-05 | The SDK should run continuously for **24 h**. | M7 |
+| <a id="t-06"></a>T-06 | The SDK should pass **1,000 connect and disconnect cycles**. | M7 |
 | <a id="t-07"></a>T-07 | Supporting each target should need no source change in the protocol core. | M5 |
 
 ## Need to Confirm
 
-1. T-01: whether the Raspberry Pi 4B can reach 1080p at 60 frames per second. This limits the expected video quality. Measure on the board.
+1. T-01: whether the Raspberry Pi 4B can reach **1080p** at **60 frames per second**. This limits the expected video quality. Measure on the board.
 
 ## Related documents
 

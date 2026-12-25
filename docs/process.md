@@ -42,7 +42,7 @@ These requirements are about how the project is documented, checked and traced. 
 | <a id="p-09"></a>P-09 | Every requirement ID and test case ID in the traceability matrix must be a link to its definition. | M1 |
 | <a id="p-10"></a>P-10 | Sanitizers (runtime error detectors) must report no leaks or undefined behavior. | M1 |
 | <a id="p-11"></a>P-11 | Every dependency must be listed with its license. | M1 |
-| <a id="p-12"></a>P-12 | The SDK must build offline from the committed `Cargo.lock` with Rust 1.94. | M1 |
+| <a id="p-12"></a>P-12 | The SDK must build offline from the committed `Cargo.lock` with Rust **1.94**. | M1 |
 
 ## PS-01 Quality gates and documentation
 
@@ -68,7 +68,7 @@ Run from the repository root:
 sh scripts/ci.sh
 ```
 
-Exit status 0 means that all gates pass. The script stops at the first failure. It checks:
+Exit status `0` means that all gates pass. The script stops at the first failure. It checks:
 
 1. Tracked files contain no credentials, and the check itself passes its test.
 2. Code formatting.
@@ -78,7 +78,7 @@ Exit status 0 means that all gates pass. The script stops at the first failure. 
 6. `docs/traceability.md` matches its sources. The sources follow the rules in [PS-02](#ps-02-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
 7. The normal dependencies of `aa-core` are `prost` and what it needs, and the check of this passes its own test (I-04).
 8. The workspace cross-compiles for ARM64 (I-03).
-9. `Cargo.lock` and `fuzz/Cargo.lock` match their manifests, and the workspace builds with every feature and Rust 1.94 without network access after the dependencies are downloaded (P-12). The lock files are checked before any other cargo command.
+9. `Cargo.lock` and `fuzz/Cargo.lock` match their manifests, and the workspace builds with every feature and Rust **1.94** without network access after the dependencies are downloaded (P-12). The lock files are checked before any other cargo command.
 10. Every dependency of the workspace and of `fuzz/` has a license that `deny.toml` allows, and comes from crates.io (P-11).
 
 ## Release checks
@@ -89,11 +89,11 @@ These checks are slower. Run them before a milestone is finished or a release is
 sh scripts/release-check.sh
 ```
 
-Exit status 0 means that all checks pass. The script stops at the first failure. It runs:
+Exit status `0` means that all checks pass. The script stops at the first failure. It runs:
 
 1. All automated gates.
 2. All tests under AddressSanitizer, which includes leak detection (P-10).
-3. Each fuzz target (`engine_receive` and `wire_decode`) for 60 seconds.
+3. Each fuzz target (`engine_receive` and `wire_decode`) for **60 seconds**.
 4. A list of every dependency with its license (P-11).
 5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline. `aa-tls`, `aa-fake-phone`, `aa-runtime` and `aa-adapter-gstreamer` are excluded until a release tag holds them.
 
@@ -167,10 +167,10 @@ This table states how each process requirement must be checked.
 |---|---|---|
 | P-01 | Review of the headers of all Rust, shell and TOML files: each states identity, purpose, responsibilities, what it does not own, dependencies (or none) and, where relevant, constraints. Not covered: Markdown documents, `LICENSE` and generated files. | pass |
 | P-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/`, with both targets, passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
-| P-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite their source project with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size are cited by revision in the module header, referred to from the frame protocol of the design, and marked unverified, as are the session start, discovery, channel, ping and goodbye values in `engine.rs` and the session protocol of the design, the field numbers in `messages.rs`, the service values in `engine/services.rs`, `engine/controls.rs`, `engine/audio.rs` and `config.rs` and the service protocol of the design, the timeouts, ping times and goodbye wait in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite their sources by revision, and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite their sources and are marked unverified. Review of `aa-example`: the pixel density given to the phone cites its source with its file and revision and is marked unverified. No other crate has protocol facts. | pass |
+| P-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite their source project with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size are cited by revision in the module header, and marked unverified, as are the session start, discovery, channel, ping and goodbye values in `engine.rs` and the session protocol of the design, the field numbers in `messages.rs`, the service values in `engine/services.rs`, `engine/controls.rs`, `engine/audio.rs` and `config.rs` and the service protocol of the design, the timeouts, ping times and goodbye wait in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite their sources by revision, and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite their sources and are marked unverified. Review of `aa-example`: the pixel density given to the phone cites its source with its file and revision and is marked unverified. No other crate has protocol facts. | pass |
 | P-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | P-06 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
-| P-10 | `scripts/release-check.sh`: all workspace tests, including documentation tests, passed under AddressSanitizer with leak detection on the nightly toolchain, and 60 s fuzz runs of `engine_receive` and `wire_decode` found no error. Scope: AddressSanitizer finds memory errors and leaks, not every kind of undefined behavior. No other sanitizer and no Miri ran, the standard library was not instrumented, and no test used a USB device. The workspace forbids `unsafe` code; dependencies contain some. | pass |
+| P-10 | `scripts/release-check.sh`: all workspace tests, including documentation tests, passed under AddressSanitizer with leak detection on the nightly toolchain, and **60 s** fuzz runs of `engine_receive` and `wire_decode` found no error. Scope: AddressSanitizer finds memory errors and leaks, not every kind of undefined behavior. No other sanitizer and no Miri ran, the standard library was not instrumented, and no test used a USB device. The workspace forbids `unsafe` code; dependencies contain some. | pass |
 | P-11 | `scripts/release-check.sh`: `cargo deny check licenses sources` passed and `cargo deny list` listed the license of every dependency, for the workspace and `fuzz/`. | pass |
 | P-12 | `cargo +1.94 build --workspace --all-features --offline --locked` into an empty target directory, after `cargo fetch --locked`. The network stayed connected; `--offline` stops cargo from using it. | pass |
 

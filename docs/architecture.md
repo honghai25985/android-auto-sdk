@@ -143,7 +143,7 @@ The core must be a single-threaded state machine that performs no input or outpu
 | Core owns an event loop | Easier to integrate. Harder to test; threads leak into the core. |
 | One thread per channel | Parallel processing. Most complex; ordering bugs are likely. |
 
-Protocol sources are the public AOA documentation, then other GPL-3.0 projects. Each protocol fact must record its source in the code that uses it. Those projects are a reference, not a base to fork: they run their own asynchronous I/O. Code and message definitions may be adapted from the project that the [README](../README.md) credits, with the copyright notices and attribution that its license requires.
+Protocol sources are the public AOA documentation, then GPL-3.0 projects. Each protocol fact must record its source in the code that uses it. Those projects are a reference, not a base to fork: they run their own asynchronous I/O. Code and message definitions may be adapted from the project that the [README](../README.md) credits, with the copyright notices and attribution that its license requires.
 
 ## DS-03 Transport
 
@@ -270,7 +270,7 @@ Covers: F-08, F-09, F-11, F-12, Q-01, Q-02
 ## Need to Confirm
 
 1. Whether a current Android Auto release accepts the test credentials of the developer. Without this, no real session is possible. Check with a real phone, and again after phone updates.
-2. The [session protocol](design.md#session-protocol) comes from other projects. One phone on protocol 6.2 has completed version negotiation, TLS, discovery and channel opening ([TC-905](verification.md#tc-905)). Ping and goodbye are not confirmed with a phone, and other releases are untried. A wrong step would stop or end sessions. Check with a real phone.
+2. The [session protocol](design.md#session-protocol) comes from other projects. One phone on protocol `6.2` has completed version negotiation, TLS, discovery and channel opening ([TC-905](verification.md#tc-905)). Ping and goodbye are not confirmed with a phone, and other releases are untried. A wrong step would stop or end sessions. Check with a real phone.
 3. Whether the developer head unit server on the phone accepts a TCP connection from the SDK. This affects testing without USB. Check with a real phone.
 4. Whether a phone needs a zero-length packet after a USB write that ends on a packet boundary. The USB adapter sends none. Without it, the phone could hold back data. Check with a real phone.
 5. Whether Linux has already selected USB configuration 1 when the phone returns in accessory mode. The USB adapter relies on this. It could claim the interface with one phone on Linux Mint 22.3. Check with other phones and hosts.
