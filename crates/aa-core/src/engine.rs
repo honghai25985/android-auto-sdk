@@ -200,6 +200,19 @@ pub enum Event {
         /// What the phone holds now.
         focus: AudioFocus,
     },
+    /// The phone opened the microphone: record, and send the sound with
+    /// [`Engine::send_microphone`], until
+    /// [`MicrophoneClosed`](Self::MicrophoneClosed) or
+    /// [`Closed`](Self::Closed).
+    MicrophoneOpened {
+        /// Channel of the microphone.
+        channel: u8,
+    },
+    /// The phone closed the microphone: stop recording.
+    MicrophoneClosed {
+        /// Channel of the microphone.
+        channel: u8,
+    },
     /// A message that the engine does not handle yet was ignored.
     Unhandled {
         /// Channel it arrived on.
@@ -288,6 +301,14 @@ impl fmt::Debug for Event {
             Self::AudioFocusChanged { focus } => f
                 .debug_struct("AudioFocusChanged")
                 .field("focus", focus)
+                .finish(),
+            Self::MicrophoneOpened { channel } => f
+                .debug_struct("MicrophoneOpened")
+                .field("channel", channel)
+                .finish(),
+            Self::MicrophoneClosed { channel } => f
+                .debug_struct("MicrophoneClosed")
+                .field("channel", channel)
                 .finish(),
             Self::Unhandled { channel, id, len } => f
                 .debug_struct("Unhandled")

@@ -146,6 +146,9 @@ pub(crate) struct MediaStart {
     /// Number that acknowledgements name.
     #[prost(int32, required, tag = "1")]
     pub(crate) session_id: i32,
+    /// Which of the offered formats it uses. LIVI requires it.
+    #[prost(uint32, optional, tag = "2")]
+    pub(crate) configuration_index: Option<u32>,
 }
 
 /// Answer to media messages, for a phone that waits for it.

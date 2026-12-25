@@ -1,7 +1,7 @@
 //! The `run` command: projection sessions with a phone, over USB or TCP.
 //!
 //! Responsibilities: loading the credentials, connecting, showing the video,
-//! playing the audio, sending touches, printing what happens and stopping on a line of input or a
+//! playing the audio, sending recorded sound and touches, printing what happens and stopping on a line of input or a
 //! closed window.
 //!
 //! Does not own: the session and reconnection (see `aa-runtime`), TLS, the
@@ -30,7 +30,7 @@ use aa_core::{
 };
 #[cfg(feature = "gstreamer")]
 use aa_platform::{AudioError, AudioOutput};
-use aa_platform::{TouchSource, Transport, VideoError, VideoOutput};
+use aa_platform::{AudioInput, TouchSource, Transport, VideoError, VideoOutput};
 use aa_runtime::{Attempt, Host, Options, Report, run};
 use aa_tls::TlsClient;
 
@@ -107,6 +107,8 @@ struct App {
     screen: Option<Box<dyn Screen>>,
     /// The speakers, if the application was built to have them and they work.
     sound: Option<Sound>,
+    /// The microphone, if the application was built to have one.
+    microphone: Option<Box<dyn AudioInput>>,
     /// Ends the program when true.
     stop: Arc<AtomicBool>,
     /// Whether the window lost the stream, so that the session has to end.
@@ -127,6 +129,7 @@ impl App {
             link,
             screen,
             sound: None,
+            microphone: None,
             stop: Arc::new(AtomicBool::new(false)),
             behind: false,
             sessions_behind: 0,
@@ -155,6 +158,49 @@ impl App {
         match shown {
             Ok(()) => {}
             Err(error) => self.fail(&error),
+        }
+    }
+
+    /// Starts and stops the microphone as `event` says. It is never left
+    /// recording without a session.
+    fn record(&mut self, event: &Event) {
+        match event {
+            Event::MicrophoneOpened { .. } => {
+                if let Some(microphone) = &mut self.microphone
+                    && let Err(error) = microphone.start()
+                {
+                    eprintln!("no microphone: {error}");
+                }
+            }
+            Event::MicrophoneClosed { .. } | Event::Closed(_) => self.stop_recording(),
+            _ => {}
+        }
+    }
+
+    /// Stops the microphone.
+    fn stop_recording(&mut self) {
+        if let Some(microphone) = &mut self.microphone {
+            microphone.stop();
+        }
+    }
+
+    /// Sends what the microphone recorded.
+    fn send_recorded(&mut self, engine: &mut Engine, now: Instant) {
+        let Some(microphone) = &mut self.microphone else {
+            return;
+        };
+        loop {
+            match microphone.poll() {
+                // Sound for a session that is ending has nowhere to go.
+                Ok(Some(samples)) => {
+                    let _ = engine.send_microphone(&samples, now);
+                }
+                Ok(None) => return,
+                Err(error) => {
+                    eprintln!("no microphone: {error}");
+                    return microphone.stop();
+                }
+            }
         }
     }
 
@@ -232,7 +278,7 @@ impl Host for App {
 
     /// Returns an engine with a new TLS connection, which offers video, touch,
     /// sensors, audio and a microphone if there is a window and no service
-    /// otherwise.
+    /// otherwise. A recording microphone is stopped.
     ///
     /// # Errors
     ///
@@ -261,17 +307,21 @@ impl Host for App {
         if let Some(sound) = &mut self.sound {
             sound.reset();
         }
+        // A lost link ends a session without an event.
+        self.stop_recording();
         Ok(Engine::new(Limits::default(), head_unit, tls, now))
     }
 
     /// Sends the touches on the window, ends a session whose video the window
     /// could not take, stops the program if the window has ended, and starts
-    /// the failed-session count again after [`KEPT_UP`] of video.
+    /// the failed-session count again after [`KEPT_UP`] of video. It also sends
+    /// what the microphone recorded.
     fn drive(&mut self, engine: &mut Engine, now: Instant) {
         if self.behind {
             engine.shutdown(now);
         }
         self.check_window();
+        self.send_recorded(engine, now);
         let kept_up = |since| now.saturating_duration_since(since) >= KEPT_UP;
         if !self.behind && self.video_since.is_some_and(kept_up) {
             self.sessions_behind = 0;
@@ -288,7 +338,8 @@ impl Host for App {
 
     /// Prints events to standard output and failures to standard error, shows
     /// or restarts the video of an event, plays its audio, and between sessions stops the
-    /// program if the window has ended.
+    /// program if the window has ended. It also starts and stops the
+    /// microphone.
     fn report(&mut self, report: Report<'_>) {
         // `drive` does not run between sessions.
         if matches!(report, Report::Waiting(_)) {
@@ -304,9 +355,13 @@ impl Host for App {
                 println!("{event:?}");
                 self.show(event);
                 self.play(event);
+                self.record(event);
             }
             Report::ConnectFailed(reason) => eprintln!("cannot connect: {reason}"),
-            Report::LinkLost(error) => eprintln!("link lost: {error}"),
+            Report::LinkLost(error) => {
+                self.stop_recording();
+                eprintln!("link lost: {error}");
+            }
             Report::Waiting(pause) => println!("connecting again in {pause:?}"),
             _ => {}
         }
@@ -331,6 +386,7 @@ pub(crate) fn run_command(settings: &Settings) -> Result<(), String> {
     let mut app = App::new(tls, settings.link, screen);
     if app.screen.is_some() {
         app.sound = open_sound();
+        app.microphone = open_microphone();
     }
     let stop = Arc::clone(&app.stop);
     stop_on_input(Arc::clone(&stop));
@@ -389,6 +445,22 @@ fn open_sound() -> Option<Sound> {
         .ok()
 }
 
+/// Returns the default microphone, which is not opened yet, or says why there
+/// is none.
+#[cfg(feature = "gstreamer")]
+fn open_microphone() -> Option<Box<dyn AudioInput>> {
+    aa_adapter_gstreamer::GstAudioInput::new("autoaudiosrc")
+        .map(|input| Box::new(input) as Box<dyn AudioInput>)
+        .map_err(|error| eprintln!("no microphone: {error}"))
+        .ok()
+}
+
+/// Returns no microphone: this build has no window either.
+#[cfg(not(feature = "gstreamer"))]
+fn open_microphone() -> Option<Box<dyn AudioInput>> {
+    None
+}
+
 /// Returns no speakers: this build has no window either.
 #[cfg(not(feature = "gstreamer"))]
 fn open_sound() -> Option<Sound> {
@@ -426,7 +498,7 @@ mod tests {
 
     use aa_core::{CloseReason, Event, TouchAction, TouchPointer};
     use aa_fake_phone::{FakePhone, Script};
-    use aa_platform::TouchSample;
+    use aa_platform::{AudioError, TouchSample, TransportError};
     use rcgen::generate_simple_self_signed;
 
     use super::*;
@@ -671,6 +743,86 @@ mod tests {
             app.fail(&VideoError::Full);
         }
         assert!(!app.stop.load(Ordering::Relaxed));
+    }
+
+    /// A stand-in microphone that shows whether it records, and then has one
+    /// piece of sound.
+    struct FakeMicrophone {
+        /// Whether it records.
+        recording: Rc<RefCell<bool>>,
+        /// Whether the piece of this recording was taken.
+        given: bool,
+    }
+
+    impl AudioInput for FakeMicrophone {
+        /// Records.
+        ///
+        /// # Errors
+        ///
+        /// None.
+        fn start(&mut self) -> Result<(), AudioError> {
+            *self.recording.borrow_mut() = true;
+            self.given = false;
+            Ok(())
+        }
+
+        /// Stops.
+        fn stop(&mut self) {
+            *self.recording.borrow_mut() = false;
+        }
+
+        /// Returns the piece of sound once while recording.
+        ///
+        /// # Errors
+        ///
+        /// None.
+        fn poll(&mut self) -> Result<Option<Vec<u8>>, AudioError> {
+            let give = *self.recording.borrow() && !self.given;
+            self.given |= give;
+            Ok(give.then(|| b"pcm".to_vec()))
+        }
+    }
+
+    /// The microphone records only while the phone has it open, its sound
+    /// reaches the phone, and a lost link stops it.
+    ///
+    /// Test case: TC-252
+    /// Verifies: F-12, Q-04
+    #[test]
+    fn the_microphone_records_only_while_open() {
+        let (mut app, mut engine, mut phone, _) = running();
+        let recording = Rc::new(RefCell::new(false));
+        app.microphone = Some(Box::new(FakeMicrophone {
+            recording: Rc::clone(&recording),
+            given: false,
+        }));
+        phone.open_channel(MICROPHONE_CHANNEL).expect("open");
+        pump(&mut app, &mut engine, &mut phone);
+        phone.received();
+        let request = |phone: &mut FakePhone, open| {
+            phone
+                .send(MICROPHONE_CHANNEL, 0x8005, &[0x08, open])
+                .expect("request");
+        };
+        request(&mut phone, 1);
+        pump(&mut app, &mut engine, &mut phone);
+        assert!(*recording.borrow());
+        // The runner's next turn, in which the sound is sent.
+        pump(&mut app, &mut engine, &mut phone);
+        let received = phone.received();
+        assert!(
+            received.iter().any(|(channel, id, body)| {
+                (*channel, *id) == (MICROPHONE_CHANNEL, 0) && body.ends_with(b"pcm")
+            }),
+            "{received:?}"
+        );
+        request(&mut phone, 0);
+        pump(&mut app, &mut engine, &mut phone);
+        assert!(!*recording.borrow());
+        request(&mut phone, 1);
+        pump(&mut app, &mut engine, &mut phone);
+        app.report(Report::LinkLost(&TransportError::Closed));
+        assert!(!*recording.borrow());
     }
 
     /// Each session starts with no finger down.

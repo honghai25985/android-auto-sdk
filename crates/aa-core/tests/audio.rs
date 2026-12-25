@@ -10,7 +10,9 @@
 
 mod common;
 
-use aa_core::{AudioFocus, AudioStream, CloseReason, Event, HeadUnit, Limits, Service};
+use std::time::Duration;
+
+use aa_core::{AudioFocus, AudioStream, CloseReason, Event, HeadUnit, Limits, SendError, Service};
 use common::{
     DISCOVERY_REQUEST, HANDSHAKE_DONE, VERSION_OK, engine_at, events, frame, now, running, sent,
 };
@@ -178,19 +180,86 @@ fn streams_name_their_format() {
     }
 }
 
-/// The microphone request is answered, and nothing is recorded.
+/// Opening the microphone is answered, announces the stream once and tells the
+/// caller; closing it, by request or by a stop, tells the caller too.
 ///
-/// Test case: TC-234
-/// Verifies: F-06
+/// Test case: TC-248
+/// Verifies: F-12
 #[test]
-fn microphone_request_is_answered() {
+fn microphone_opens_and_closes() {
     let mut engine = running(Limits::default(), vec![Service::microphone(MICROPHONE)]);
+    let response = frame(MICROPHONE, 0x8006, &[0x08, 0x00, 0x10, 0x01]);
+    let start = frame(MICROPHONE, 0x8001, &[0x08, 0x01, 0x10, 0x00]);
+    let opened = Event::MicrophoneOpened {
+        channel: MICROPHONE,
+    };
+    let closed = Event::MicrophoneClosed {
+        channel: MICROPHONE,
+    };
+    let open = frame(MICROPHONE, 0x8005, &[0x08, 0x01]);
+    for close in [
+        frame(MICROPHONE, 0x8005, &[0x08, 0x00]),
+        frame(MICROPHONE, 0x8002, &[]),
+    ] {
+        engine.receive(&open, now());
+        assert_eq!(sent(&mut engine), [response.clone(), start.clone()]);
+        assert_eq!(
+            events(&mut engine).as_slice(),
+            std::slice::from_ref(&opened)
+        );
+        // A repeated request is answered and nothing else happens.
+        engine.receive(&open, now());
+        assert_eq!(
+            sent(&mut engine).as_slice(),
+            std::slice::from_ref(&response)
+        );
+        assert_eq!(events(&mut engine), []);
+        engine.receive(&close, now());
+        sent(&mut engine);
+        assert_eq!(
+            events(&mut engine).as_slice(),
+            std::slice::from_ref(&closed)
+        );
+    }
+}
+
+/// Recorded sound is sent with its time only while the microphone is open, and
+/// the phone's acknowledgements are taken quietly.
+///
+/// Test case: TC-249
+/// Verifies: F-12, Q-01
+#[test]
+fn microphone_sound_is_sent_while_open() {
+    let started = now();
+    let mut head_unit = HeadUnit::default();
+    head_unit.services = vec![Service::microphone(MICROPHONE)];
+    let mut engine = engine_at(Limits::default(), head_unit, started);
+    let later = started + Duration::from_micros(258);
+    assert_eq!(
+        engine.send_microphone(b"ab", later),
+        Err(SendError::ChannelNotOpen)
+    );
+    engine.receive(&VERSION_OK, now());
+    engine.receive(&HANDSHAKE_DONE, now());
+    engine.receive(&DISCOVERY_REQUEST, now());
+    let mut channel = frame(MICROPHONE, 7, &[0x08, 0x00, 0x10, MICROPHONE]);
+    channel[1] = 0x0F;
+    engine.receive(&channel, now());
     engine.receive(&frame(MICROPHONE, 0x8005, &[0x08, 0x01]), now());
+    sent(&mut engine);
+    events(&mut engine);
+    assert_eq!(engine.send_microphone(b"ab", later), Ok(()));
     assert_eq!(
         sent(&mut engine),
-        [frame(MICROPHONE, 0x8006, &[0x08, 0x00, 0x10, 0x01])]
+        [frame(MICROPHONE, 0, b"\0\0\0\0\0\0\x01\x02ab")]
     );
+    engine.receive(&frame(MICROPHONE, 0x8004, &[0x08, 0x01, 0x10, 0x01]), now());
     assert_eq!(events(&mut engine), []);
+    engine.receive(&frame(MICROPHONE, 0x8005, &[0x08, 0x00]), now());
+    assert_eq!(
+        engine.send_microphone(b"ab", later),
+        Err(SendError::ChannelNotOpen)
+    );
 }
 
 /// Audio focus is granted as asked and released, and navigation focus is

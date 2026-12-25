@@ -4,7 +4,7 @@ This guide explains how to hold an Android Auto projection session with the exam
 
 The phone and the application connect over USB (Universal Serial Bus) or TCP (Transmission Control Protocol). They secure the link with TLS (Transport Layer Security), using certificates and keys in PEM (Privacy-Enhanced Mail) text format.
 
-Without a window, the session authenticates the head unit, offers the phone no service and stays alive. With a window, the application offers video, touch, driving status, night mode, three audio outputs and a microphone. It plays the audio on the default sound device, and lowers media while the phone speaks. If no sound device can be opened, it prints `no sound: ...` and drops the audio. Nothing is recorded, so a voice request on the phone gets no sound.
+Without a window, the session authenticates the head unit, offers the phone no service and stays alive. With a window, the application offers video, touch, driving status, night mode, three audio outputs and a microphone. It plays the audio on the default sound device, and lowers media while the phone speaks. If no sound device can be opened, it prints `no sound: ...` and drops the audio. It records from the default microphone only while the phone has it open, for example during a voice request. No echo cancellation is applied, so the microphone also hears the speakers.
 
 ## Table of Contents
 
@@ -26,7 +26,7 @@ Without a window, the session authenticates the head unit, offers the phone no s
 - For the fake phone: the `openssl` command, to make a throwaway certificate.
 - For a real phone: a head unit certificate and private key in PEM format that you are allowed to use. The project provides none and no tool to obtain one.
 - For a real phone over USB: access to the phone, as in [USB setup](usb-setup.md).
-- For the video window: GStreamer 1.22 or later with its base, good, bad, libav and X11 (`gstreamer1.0-x`, which holds the default sink) plugins and its development packages (see [Install on the host](setup.md#install-on-the-host)), and a graphical session. For sound, also a sound device and the plugin that reaches it, such as `gstreamer1.0-alsa`.
+- For the video window: GStreamer 1.22 or later with its base, good, bad, libav and X11 (`gstreamer1.0-x`, which holds the default sink) plugins and its development packages (see [Install on the host](setup.md#install-on-the-host)), and a graphical session. For voice requests, also a microphone. For sound, also a sound device and the plugin that reaches it, such as `gstreamer1.0-alsa`.
 
 ## Assumptions
 
@@ -168,6 +168,8 @@ Events go to standard output, failures to standard error. No key, message conten
 | `VideoFocusRequested ...` | The phone asked who has the screen |
 | `AudioStarted ...`, `AudioStopped ...` | The phone started or stopped an audio stream |
 | `AudioFocusChanged ...` | The phone took or gave back the audio focus |
+| `MicrophoneOpened ...`, `MicrophoneClosed ...` | The phone started or stopped listening |
+| `no microphone: ...` | Recording is not possible (standard error) |
 | `no sound: ...` | No sound device could be opened (standard error) |
 | `...; no sound from now on` | Playing failed (standard error) |
 | `Unhandled ...` | The phone sent a message that the application does not handle |
@@ -211,6 +213,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
 7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
 8. Whether spoken guidance and system sounds are heard in full, and music is lowered under them. Only music has been heard with a phone ([TC-908](verification.md#tc-908)), and the byte order of the samples (little-endian) comes from no confirmed source. Play a navigation prompt over music with a phone.
+9. Whether a voice request works. No run with a phone has sent it recorded sound. Tap the microphone button of the phone's screen and speak.
 
 ## Related documents
 

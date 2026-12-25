@@ -3,8 +3,8 @@
 //! Responsibilities: their descriptors and channel messages, and the audio and
 //! navigation focus answers on the control channel.
 //!
-//! Does not own: playing (the caller gets the audio) or recording (nothing is
-//! recorded yet), opening channels or encryption (see the engine).
+//! Does not own: playing (the caller gets the audio) or recording (the caller
+//! records), opening channels or encryption (see the engine).
 //!
 //! Dependencies: the engine, its `services` submodule, the message bodies and
 //! the service settings.
@@ -17,13 +17,16 @@
 //! `AudioService.cpp`, `AudioInputService.cpp` and `AndroidAutoEntity.cpp`).
 //! Based on LIVI by Lasse Heitgres (<https://github.com/f-io/LIVI>).
 
+use std::time::Instant;
+
 use prost::Message as _;
 
 use super::services::{
-    CODEC_CONFIG, CONFIG, CONFIG_READY, DATA, MAX_UNACKED, SETUP, START, STOP, decode,
+    ACK, CODEC_CONFIG, CONFIG, CONFIG_READY, DATA, MAX_UNACKED, SETUP, START, STOP, decode,
 };
-use super::{AudioFocus, CloseReason, Engine, Event};
+use super::{AudioFocus, CloseReason, Engine, Event, SendError};
 use crate::AudioStream;
+use crate::config::MICROPHONE_RATE_HZ;
 use crate::messages::{
     AudioFocusNotification, AudioFocusRequest, AudioFormat, MediaConfig, MediaSetup, MediaSink,
     MediaSource, MediaStart, MicrophoneRequest, MicrophoneResponse, NavigationFocus,
@@ -45,8 +48,6 @@ const STREAM_SPEECH: i32 = 1;
 const STREAM_SYSTEM: i32 = 2;
 /// Stream type of music and other media.
 const STREAM_MEDIA: i32 = 3;
-/// Samples a second of the microphone.
-const MICROPHONE_RATE_HZ: u32 = 16_000;
 /// Bits of one sample, of every stream.
 const SAMPLE_BITS: u32 = 16;
 /// Phones from this major protocol version on send audio without waiting for
@@ -152,14 +153,13 @@ impl Engine {
         Ok(())
     }
 
-    /// Handles a message of the microphone on `channel`. A request is answered
-    /// with success and no sound follows.
+    /// Handles a message of the microphone on `channel`.
     ///
     /// # Errors
     ///
     /// The reason to close the session.
     ///
-    /// Satisfies: F-06, Q-01, DS-10
+    /// Satisfies: F-12, Q-01, DS-10
     pub(super) fn on_microphone(
         &mut self,
         channel: u8,
@@ -167,21 +167,70 @@ impl Engine {
         body: &[u8],
     ) -> Result<(), CloseReason> {
         match id {
-            SETUP => self.accept_audio(channel, body),
-            // shortcut(#39): success is answered, but nothing is recorded.
+            SETUP => return self.accept_audio(channel, body),
             MICROPHONE_REQUEST => {
-                let _: MicrophoneRequest = decode(id, body)?;
-                let response = MicrophoneResponse {
-                    status: SUCCESS,
-                    session_id: Some(MICROPHONE_SESSION),
-                };
-                self.send_service(channel, MICROPHONE_RESPONSE, &response.encode_to_vec())
+                let request: MicrophoneRequest = decode(id, body)?;
+                return self.on_microphone_request(channel, request.open);
             }
-            _ => {
-                self.ignore(channel, id, body.len());
-                Ok(())
-            }
+            STOP => self.close_microphone(),
+            // The phone counts what it got; nothing waits for that.
+            ACK => {}
+            _ => self.ignore(channel, id, body.len()),
         }
+        Ok(())
+    }
+
+    /// Answers a request to open or close the microphone on `channel`, and
+    /// announces the stream and tells the caller when it opens.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn on_microphone_request(&mut self, channel: u8, open: bool) -> Result<(), CloseReason> {
+        let response = MicrophoneResponse {
+            status: SUCCESS,
+            session_id: Some(MICROPHONE_SESSION),
+        };
+        self.send_service(channel, MICROPHONE_RESPONSE, &response.encode_to_vec())?;
+        if !open {
+            self.close_microphone();
+        } else if self.services.microphone.is_none() {
+            let start = MediaStart {
+                session_id: MICROPHONE_SESSION,
+                configuration_index: Some(0),
+            };
+            self.send_service(channel, START, &start.encode_to_vec())?;
+            self.services.microphone = Some(channel);
+            self.report(Event::MicrophoneOpened { channel });
+        }
+        Ok(())
+    }
+
+    /// Tells the caller that the microphone is closed, if it was open.
+    fn close_microphone(&mut self) {
+        if let Some(channel) = self.services.microphone.take() {
+            self.report(Event::MicrophoneClosed { channel });
+        }
+    }
+
+    /// Queues `samples` of recorded sound, taken at `now`: signed 16-bit
+    /// little-endian, mono, at [`crate::MICROPHONE_RATE_HZ`].
+    /// Call only between [`Event::MicrophoneOpened`] and
+    /// [`Event::MicrophoneClosed`]. May allocate; never blocks.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::ChannelNotOpen`] while the microphone is not open, and
+    /// [`SendError::Closed`] as [`send_message`](Self::send_message).
+    ///
+    /// Satisfies: F-12, Q-02, DS-10
+    pub fn send_microphone(&mut self, samples: &[u8], now: Instant) -> Result<(), SendError> {
+        let channel = self.services.microphone.ok_or(SendError::ChannelNotOpen)?;
+        let since_start = now.saturating_duration_since(self.started).as_micros();
+        let timestamp_us = u64::try_from(since_start).unwrap_or(u64::MAX);
+        let mut body = timestamp_us.to_be_bytes().to_vec();
+        body.extend_from_slice(samples);
+        self.send_message(channel, DATA, &body)
     }
 
     /// Answers the setup of an audio channel.

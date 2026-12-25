@@ -33,7 +33,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) and the video, touch, sensor, audio and microphone services, where the microphone records nothing ([DS-10](#ds-10-services)), through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-runtime` crate, which runs one session after another ([DS-09](#ds-09-session)), the `aa-fake-phone` crate, a library and program that acts as the phone ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-gstreamer` crate, which shows the video in a window, reads touches on it and plays the audio ([DS-11](#ds-11-video-window)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which has a `probe` command that switches a phone to accessory mode and a `run` command that holds sessions ([Running the example application](running.md)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)), and an authenticated session, with service discovery and reconnection after a lost link, has been reached with a certificate the phone trusts ([TC-904](verification.md#manual-test-cases)); the session also recovers from a physical USB unplug ([TC-901](verification.md#manual-test-cases)). With a certificate it does not trust, authentication correctly fails instead, though accessory mode, the transport and reconnection still work ([TC-902 and TC-903](verification.md#manual-test-cases)). All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) and the video, touch, sensor, audio and microphone services ([DS-10](#ds-10-services)), through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-runtime` crate, which runs one session after another ([DS-09](#ds-09-session)), the `aa-fake-phone` crate, a library and program that acts as the phone ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-gstreamer` crate, which shows the video in a window, reads touches on it, plays the audio and records the microphone ([DS-11](#ds-11-video-window)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which has a `probe` command that switches a phone to accessory mode and a `run` command that holds sessions ([Running the example application](running.md)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)), and an authenticated session, with service discovery and reconnection after a lost link, has been reached with a certificate the phone trusts ([TC-904](verification.md#manual-test-cases)); the session also recovers from a physical USB unplug ([TC-901](verification.md#manual-test-cases)). With a certificate it does not trust, authentication correctly fails instead, though accessory mode, the transport and reconnection still work ([TC-902 and TC-903](verification.md#manual-test-cases)). All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -273,7 +273,7 @@ The message order and values come from [LIVI](https://github.com/f-io/LIVI) at r
 
 ## DS-10 Services
 
-Covers: F-06, F-08, F-09, F-10, F-11, Q-01, Q-02, Q-04
+Covers: F-06, F-08, F-09, F-10, F-11, F-12, Q-01, Q-02, Q-04
 
 The core must run the protocol of each service that it knows: it describes the service in the discovery response, answers its requests and reports typed events. It must not decode media. A service without a descriptor is run by the caller.
 
@@ -318,7 +318,7 @@ The sensor service offers driving status and night mode. F-10 asks for them if t
 - The driving status is unrestricted until the caller sets it to restricted. A caller that knows the vehicle state must set it, on the engine of every new session, or the phone allows everything while the vehicle moves.
 - A request for a sensor that is not offered must not be answered.
 
-The head unit must also offer audio outputs and a microphone, because openauto and LIVI always offer them. The core must pass the audio to the caller with its stream. Until the microphone is added, it must record nothing.
+The head unit must also offer audio outputs and a microphone, because openauto and LIVI always offer them. The core must pass the audio to the caller with its stream. The sound of the microphone comes from the caller.
 
 | Service | Format | Stream type |
 |---|---|---|
@@ -331,6 +331,10 @@ The head unit must also offer audio outputs and a microphone, because openauto a
 |---|---|---|---|---|
 | Microphone request | Phone | Microphone | `0x8005` | Whether to open |
 | Microphone response | Head unit | Microphone | `0x8006` | Status 0, session 1 |
+| Start | Head unit | Microphone | `0x8001` | Session 1, configuration 0 |
+| Media data | Head unit | Microphone | 0 | 8 bytes of timestamp in microseconds since the session started, then sound |
+| Stop | Phone | Microphone | `0x8002` | Empty |
+| Acknowledgement | Phone | Microphone | `0x8004` | Ignored |
 | Navigation focus request | Phone | Control | 13 | Focus it wants |
 | Navigation focus | Head unit | Control | 14 | 2, the phone |
 | Audio focus request | Phone | Control | 18 | 1 gain, 2 and 3 gain for a while, 4 release |
@@ -343,6 +347,8 @@ The head unit must also offer audio outputs and a microphone, because openauto a
 - The adapter must play each stream as it arrives, also what follows a pause. More than one second of audio that waits must be dropped.
 - The example application must lower media to 0.2 of its loudness while the speech stream runs or the phone holds the focus for lowered sound.
 - A focus request must be answered at once.
+- The microphone response and the start must be sent when the phone opens the microphone, and the caller must be told. The caller must be told when the phone closes it.
+- Recorded sound must be refused while the microphone is not open. Nothing may be recorded unless the phone has it open, and a session that ends must stop the recording.
 
 The audio and focus values come from LIVI at revision `85a9bd2` and from `ServiceFactory.cpp`, `AudioService.cpp`, `AudioInputService.cpp` and `AndroidAutoEntity.cpp` of openauto at `aa90412`. The two differ in the layout of the microphone response; LIVI's is used.
 

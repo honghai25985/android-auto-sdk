@@ -1,23 +1,28 @@
-//! A `GStreamer` pipeline that plays uncompressed audio.
+//! `GStreamer` pipelines that play and record uncompressed audio.
 //!
-//! Responsibilities: queueing samples for a sound device, within a bound, and
-//! its volume.
+//! Responsibilities: queueing samples for a sound device, within a bound, its
+//! volume, and recording from one.
 //!
 //! Does not own: which streams there are or how loud each should be.
 //!
-//! Dependencies: `aa-platform`, `GStreamer` 1.22 or later with its base
+//! Dependencies: `aa-core`, `aa-platform`, `GStreamer` 1.22 or later with its base
 //! plugins.
 //!
-//! Constraints: [`GstAudioOutput::push`] does not block; `GStreamer` plays on
+//! Constraints: [`GstAudioOutput::push`] and
+//! [`GstAudioInput`]'s `poll` do not block; `GStreamer` plays on
 //! threads of its own.
 
-use aa_platform::{AudioError, AudioOutput};
+use aa_core::MICROPHONE_RATE_HZ;
+use aa_platform::{AudioError, AudioInput, AudioOutput};
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use gstreamer_app::AppSrc;
+use gstreamer_app::{AppSink, AppSrc};
 
 /// Bytes of one sample: signed 16 bits.
 const SAMPLE_BYTES: u64 = 2;
+/// Most recorded pieces that wait; older ones are dropped. At 10 ms a piece,
+/// the usual size of a `GStreamer` source, about a second. Project default.
+const MAX_RECORDED: u32 = 100;
 /// How far ahead of the present a sound that follows a pause is timed, so that
 /// it does not reach the device late. Project default.
 const LEAD: gst::ClockTime = gst::ClockTime::from_mseconds(60);
@@ -112,20 +117,10 @@ impl GstAudioOutput {
             .map_err(failed)?;
         // With no usable device, `autoaudiosink` plays into a `fakesink` and
         // only warns.
-        if sink != "fakesink" && output.plays_into_nothing() {
+        if sink != "fakesink" && contains(&output.pipeline, "fakesink") {
             return Err(failed(format!("{sink} found no sound device")));
         }
         Ok(output)
-    }
-
-    /// Whether an element of the pipeline is a `fakesink`.
-    fn plays_into_nothing(&self) -> bool {
-        self.pipeline
-            .iterate_recurse()
-            .into_iter()
-            .flatten()
-            .filter_map(|element| element.factory())
-            .any(|factory| factory.name() == "fakesink")
     }
 
     /// Returns the pipeline, for a caller that embeds or watches it. Changing
@@ -149,15 +144,7 @@ impl AudioOutput for GstAudioOutput {
     ///
     /// Satisfies: F-11, Q-02
     fn push(&mut self, samples: &[u8]) -> Result<(), AudioError> {
-        let error = self
-            .pipeline
-            .bus()
-            .and_then(|bus| bus.pop_filtered(&[gst::MessageType::Error]));
-        if let Some(message) = error
-            && let gst::MessageView::Error(error) = message.view()
-        {
-            return Err(failed(error.error()));
-        }
+        take_error(&self.pipeline)?;
         let frame = usize::try_from(self.frame_bytes).map_err(failed)?;
         let whole = samples.len() - samples.len() % frame;
         // No clock until the pipeline runs: time from its start.
@@ -199,6 +186,160 @@ impl Drop for GstAudioOutput {
     fn drop(&mut self) {
         // Nothing can be done about a pipeline that does not stop.
         let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+/// Records signed 16-bit little-endian mono samples at
+/// [`MICROPHONE_RATE_HZ`].
+///
+/// # Thread safety
+///
+/// `Send` and `Sync`; recording needs `&mut self`.
+///
+/// # Examples
+///
+/// ```no_run
+/// use aa_adapter_gstreamer::GstAudioInput;
+/// use aa_platform::AudioInput;
+///
+/// let mut input = GstAudioInput::new("autoaudiosrc")?;
+/// input.start()?;
+/// let samples = input.poll()?;
+/// # Ok::<(), aa_platform::AudioError>(())
+/// ```
+///
+/// Satisfies: F-12
+pub struct GstAudioInput {
+    /// The pipeline, stopped while nothing is recorded.
+    pipeline: gst::Pipeline,
+    /// Where samples come out.
+    sink: AppSink,
+    /// Name of the source element.
+    source: String,
+    /// Whether it records.
+    recording: bool,
+}
+
+impl GstAudioInput {
+    /// Returns a stopped pipeline that records from the element named
+    /// `source`, such as `autoaudiosrc`. No device is opened. Allocates.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError`] if `GStreamer` cannot start or there is no element
+    /// `source`.
+    ///
+    /// Satisfies: F-12, Q-01
+    pub fn new(source: &str) -> Result<Self, AudioError> {
+        gst::init().map_err(failed)?;
+        // Only an element name: the text becomes part of a pipeline below.
+        if gst::ElementFactory::find(source).is_none() {
+            return Err(failed(format!("there is no audio source {source}")));
+        }
+        let description = format!(
+            "{source} ! audioconvert ! audioresample \
+             ! audio/x-raw,format=S16LE,layout=interleaved,rate={MICROPHONE_RATE_HZ},channels=1 \
+             ! appsink name=recorded sync=false drop=true max-buffers={MAX_RECORDED}"
+        );
+        let pipeline = gst::parse::launch(&description)
+            .map_err(failed)?
+            .downcast::<gst::Pipeline>()
+            .map_err(|_| failed("not a pipeline"))?;
+        let sink = pipeline
+            .by_name("recorded")
+            .and_then(|element| element.downcast::<AppSink>().ok())
+            .ok_or_else(|| failed("the sink is missing"))?;
+        Ok(Self {
+            pipeline,
+            sink,
+            source: source.to_owned(),
+            recording: false,
+        })
+    }
+}
+
+impl AudioInput for GstAudioInput {
+    /// Opens the device and records.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError`] if there is no device or it cannot be opened.
+    ///
+    /// Satisfies: F-12
+    fn start(&mut self) -> Result<(), AudioError> {
+        self.pipeline
+            .set_state(gst::State::Playing)
+            .map_err(failed)?;
+        // As for the output: with no device, `autoaudiosrc` records from a
+        // `fakesrc`.
+        if self.source != "fakesrc" && contains(&self.pipeline, "fakesrc") {
+            self.stop();
+            return Err(failed(format!("{} found no microphone", self.source)));
+        }
+        self.recording = true;
+        Ok(())
+    }
+
+    /// Stops recording, drops what waits and closes the device.
+    ///
+    /// Satisfies: F-12
+    fn stop(&mut self) {
+        self.recording = false;
+        // Nothing can be done about a pipeline that does not stop.
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+
+    /// Returns the oldest recorded samples that wait, or `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError`] once the pipeline has failed.
+    ///
+    /// Satisfies: F-12, Q-02
+    fn poll(&mut self) -> Result<Option<Vec<u8>>, AudioError> {
+        if !self.recording {
+            return Ok(None);
+        }
+        take_error(&self.pipeline)?;
+        let Some(sample) = self.sink.try_pull_sample(gst::ClockTime::ZERO) else {
+            return Ok(None);
+        };
+        let samples = sample
+            .buffer()
+            .and_then(|buffer| buffer.map_readable().ok().map(|map| map.to_vec()));
+        Ok(samples)
+    }
+}
+
+impl Drop for GstAudioInput {
+    /// Stops the pipeline and closes the device.
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Whether an element of `pipeline` was made by the factory `name`.
+fn contains(pipeline: &gst::Pipeline, name: &str) -> bool {
+    pipeline
+        .iterate_recurse()
+        .into_iter()
+        .flatten()
+        .filter_map(|element| element.factory())
+        .any(|factory| factory.name() == name)
+}
+
+/// Returns the next error that `pipeline` reported.
+///
+/// # Errors
+///
+/// That error.
+fn take_error(pipeline: &gst::Pipeline) -> Result<(), AudioError> {
+    let error = pipeline
+        .bus()
+        .and_then(|bus| bus.pop_filtered(&[gst::MessageType::Error]));
+    match error.as_ref().map(|message| message.view()) {
+        Some(gst::MessageView::Error(error)) => Err(failed(error.error())),
+        _ => Ok(()),
     }
 }
 

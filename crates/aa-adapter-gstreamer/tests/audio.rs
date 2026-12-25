@@ -1,7 +1,7 @@
-//! Tests of the `GStreamer` audio output without a sound device.
+//! Tests of the `GStreamer` audio output and input without a sound device.
 //!
 //! Responsibilities: samples reaching the sink, their timing, the volume and
-//! refusals.
+//! refusals, and recording between start and stop.
 //!
 //! Does not own: what a real device plays.
 //!
@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aa_adapter_gstreamer::GstAudioOutput;
-use aa_platform::AudioOutput;
+use aa_adapter_gstreamer::{GstAudioInput, GstAudioOutput};
+use aa_platform::{AudioInput, AudioOutput};
 use gstreamer::prelude::*;
 
 /// Longest wait for the pipeline, far above what it needs.
@@ -132,4 +132,48 @@ fn a_missing_sound_device_is_reported() {
         }
     }
     assert!(GstAudioOutput::new("autoaudiosink", 16_000, 1).is_err());
+}
+
+/// Returns the next recorded samples of `input`.
+///
+/// # Panics
+///
+/// Panics after [`PATIENCE`].
+fn next_samples(input: &mut GstAudioInput) -> Vec<u8> {
+    let start = Instant::now();
+    loop {
+        if let Some(samples) = input.poll().expect("poll") {
+            return samples;
+        }
+        assert!(start.elapsed() < PATIENCE, "nothing was recorded");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Samples come only between start and stop, also a second time.
+///
+/// Test case: TC-250
+/// Verifies: F-12, Q-02
+#[test]
+fn samples_are_recorded_between_start_and_stop() {
+    let mut input = GstAudioInput::new("audiotestsrc").expect("input");
+    assert_eq!(input.poll(), Ok(None));
+    for _ in 0..2 {
+        input.start().expect("start");
+        let samples = next_samples(&mut input);
+        // Whole 16-bit samples.
+        assert!(!samples.is_empty() && samples.len().is_multiple_of(2));
+        input.stop();
+        assert_eq!(input.poll(), Ok(None));
+    }
+}
+
+/// A source that does not exist is refused.
+///
+/// Test case: TC-251
+/// Verifies: F-12, Q-01
+#[test]
+fn unknown_source_is_refused() {
+    assert!(GstAudioInput::new("nosuchsrc").is_err());
+    assert!(GstAudioInput::new("audiotestsrc ! identity").is_err());
 }
