@@ -7,8 +7,8 @@
 //!
 //! Dependencies: `std` only.
 //!
-//! Constraints: reads every `.rs` file of `crates/*` and `fuzz/` except their
-//! `target/`; output order depends on IDs and item paths only, never on
+//! Constraints: reads the manifest and every `.rs` file of `crates/*` and
+//! `fuzz/`, except their `target/`; output order depends on IDs and item paths only, never on
 //! directory listing order.
 
 use std::collections::BTreeMap;
@@ -110,7 +110,8 @@ pub fn check(root: &Path) -> Result<(), TraceError> {
 
 /// Tags of every `.rs` file of the crates and of the fuzz package.
 ///
-/// Fails if a file or directory cannot be read or [`scan()`] rejects a file.
+/// Fails if a file or directory cannot be read, a manifest has no readable
+/// package name, or [`scan()`] rejects a file.
 fn scan_crates(root: &Path) -> Result<Vec<Tag>, TraceError> {
     let mut packages = entries(&root.join("crates"))?;
     packages.push(root.join("fuzz"));
@@ -131,25 +132,26 @@ fn scan_crates(root: &Path) -> Result<Vec<Tag>, TraceError> {
     Ok(tags)
 }
 
-/// Name of the package in `package`: the one in its manifest, or else that of
-/// the directory, as in a tree without manifests.
+/// Name of the package in `package`: the one in its manifest, or that of the
+/// directory if there is no manifest.
 ///
 /// Reads only a `name = "..."` line under `[package]`, the form that Cargo
 /// writes.
 ///
-/// Fails if a manifest exists and cannot be read.
+/// Fails if a manifest cannot be read or has no such line.
 fn package_name(package: &Path) -> Result<Option<String>, TraceError> {
     let manifest = package.join("Cargo.toml");
+    let fail = |why: &str| TraceError::new(format!("{}: {why}", manifest.display()));
     let text = match fs::read_to_string(&manifest) {
         Ok(text) => text,
-        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
-        Err(error) => {
-            let message = format!("{}: {error}", manifest.display());
-            return Err(TraceError::new(message));
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Ok(package
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned()));
         }
+        Err(error) => return Err(fail(&error.to_string())),
     };
-    let name = text
-        .lines()
+    text.lines()
         .map(str::trim)
         .skip_while(|line| *line != "[package]")
         .skip(1)
@@ -157,13 +159,9 @@ fn package_name(package: &Path) -> Result<Option<String>, TraceError> {
         .find_map(|line| {
             let value = line.strip_prefix("name")?.trim_start().strip_prefix('=')?;
             value.trim_start().strip_prefix('"')?.split('"').next()
-        });
-    let directory = || {
-        package
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-    };
-    Ok(name.map(str::to_owned).or_else(directory))
+        })
+        .map(|name| Some(name.to_owned()))
+        .ok_or_else(|| fail("no `name = \"...\"` under `[package]`"))
 }
 
 /// All `.rs` files of a package outside its build directory.

@@ -127,6 +127,7 @@ Rules for the sources:
 - A tag starts a doc line. A list is on one line and has no empty entry. A table row starts with `|`.
 - A test function has no `Satisfies:` line, and a tagged test has no `ignore` or `cfg`. Test case IDs are unique and never reused, and so are requirement IDs.
 - Text in a comment that looks like a tag but is not read as one is an error.
+- A package manifest must have a `name = "..."` line, in double quotes, under a line that is exactly `[package]`, or the trace fails. A package without a manifest is listed under its directory name.
 - All `.rs` files under `crates/` and `fuzz/` are read, except build output. Fenced examples and HTML comments are ignored.
 - Results are `pass`, `fail` or `not run`. Evidence counts only if every row of the requirement has `pass`.
 

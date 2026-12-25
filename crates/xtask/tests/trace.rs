@@ -879,7 +879,8 @@ fn partly_covered_requirements_are_marked() {
     }
 }
 
-/// Items are listed under the name of the package, not of its directory.
+/// Items are listed under the name of the package, not of its directory. A
+/// manifest whose name cannot be read is an error.
 ///
 /// Test case: PT-028
 /// Verifies: P-06
@@ -901,4 +902,7 @@ fn items_are_listed_under_the_package_name() {
         "{}",
         tree.row("F-01")
     );
+
+    tree.write("crates/folder/Cargo.toml", "[package]\nname = 'quoted'\n");
+    assert!(tree.error().contains("Cargo.toml"), "{}", tree.error());
 }

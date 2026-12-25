@@ -340,4 +340,4 @@ to tags in code or to the documents it reads.
 | <a id="pt-025"></a>[PT-025](../crates/xtask/tests/trace.rs#L204) | [P-07](process.md#p-07), [P-09](process.md#p-09) | [`xtask::trace::process_ids_are_listed_and_linked`](../crates/xtask/tests/trace.rs#L204) |
 | <a id="pt-026"></a>[PT-026](../crates/xtask/tests/trace.rs#L234) | [P-07](process.md#p-07) | [`xtask::trace::ids_stay_in_their_document`](../crates/xtask/tests/trace.rs#L234) |
 | <a id="pt-027"></a>[PT-027](../crates/xtask/tests/trace.rs#L850) | [P-07](process.md#p-07) | [`xtask::trace::partly_covered_requirements_are_marked`](../crates/xtask/tests/trace.rs#L850) |
-| <a id="pt-028"></a>[PT-028](../crates/xtask/tests/trace.rs#L887) | [P-06](process.md#p-06) | [`xtask::trace::items_are_listed_under_the_package_name`](../crates/xtask/tests/trace.rs#L887) |
+| <a id="pt-028"></a>[PT-028](../crates/xtask/tests/trace.rs#L888) | [P-06](process.md#p-06) | [`xtask::trace::items_are_listed_under_the_package_name`](../crates/xtask/tests/trace.rs#L888) |
