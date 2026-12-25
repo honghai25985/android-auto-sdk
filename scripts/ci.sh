@@ -9,7 +9,8 @@
 #               cross-build, offline build, dependency licenses and sources,
 #               and the test of the API check.
 # Dependencies: bash, git, cargo with clippy, rustfmt and the ARM64 target
-#               (rust-toolchain.toml), aarch64-linux-gnu-gcc, cargo-deny,
+#               (rust-toolchain.toml), aarch64-linux-gnu-gcc, a C++ compiler (to lint
+#               fuzz/), cargo-deny,
 #               pkg-config, the GStreamer 1.22 development packages and, for
 #               the tests, its base, bad and libav plugins.
 # Constraints:  `cargo fetch` and the first build may need the network.
@@ -34,9 +35,12 @@ bash scripts/check-secrets.sh
 cargo fetch --locked
 cargo fetch --locked --manifest-path fuzz/Cargo.toml
 cargo fmt --all --check
+cargo fmt --manifest-path fuzz/Cargo.toml --check
 # The host gates include every feature, so that the GStreamer adapter is
 # checked; the ARM64 build below has none and needs no GStreamer.
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+# fuzz/ is a workspace of its own, which the line above does not reach.
+cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --document-private-items
 cargo test --workspace --all-features
 bash scripts/test-check-api.sh

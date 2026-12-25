@@ -37,8 +37,8 @@ const SESSION_START: [&[u8]; 4] = [
     &[1, 0x0F, 0, 6, 0, 7, 8, 0, 0x10, 1],
 ];
 /// Kinds of step: pass bytes, pass a message, let time pass, send a message,
-/// say goodbye, read the queues.
-const STEP_KINDS: u8 = 6;
+/// say goodbye, take the clock back, read the queues.
+const STEP_KINDS: u8 = 7;
 /// Bit of the kind that makes a passed message a control message.
 const CONTROL_KIND: u8 = 0x80;
 
@@ -141,7 +141,7 @@ impl Watch {
     }
 }
 
-/// Lets `step` happen to the engine at `now`, which the step may move on.
+/// Lets `step` happen to the engine at `now`, which the step may move.
 fn apply(engine: &mut Engine, watch: &mut Watch, now: &mut Instant, (kind, number, bytes): Step) {
     match (kind & !CONTROL_KIND) % STEP_KINDS {
         0 => engine.receive(&bytes, *now),
@@ -156,6 +156,12 @@ fn apply(engine: &mut Engine, watch: &mut Watch, now: &mut Instant, (kind, numbe
             let _ = engine.send_message(channel, id.into(), &bytes);
         }
         4 => engine.shutdown(*now),
+        // A caller's clock may go back; the engine must cope.
+        5 => {
+            let earlier = now.checked_sub(Duration::from_millis(number.into()));
+            *now = earlier.unwrap_or(*now);
+            engine.tick(*now);
+        }
         _ => watch.drain(engine),
     }
 }

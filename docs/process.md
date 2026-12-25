@@ -18,7 +18,7 @@ How the project is checked and traced, for developers and reviewers. The softwar
 
 ## Prerequisites
 
-- For automated gates: `bash`, `git`, `pkg-config`, the `GStreamer` 1.22 development packages with its base, bad and libav plugins (see [Setup](setup.md#install-on-the-host)), the Rust toolchain from `rust-toolchain.toml`, the ARM64 cross linker `aarch64-linux-gnu-gcc` and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) (`cargo +nightly install --locked cargo-deny`). The first run needs network access to download dependencies.
+- For automated gates: `bash`, `git`, a C++ compiler such as `g++`, `pkg-config`, the `GStreamer` 1.22 development packages with its base, bad and libav plugins (see [Setup](setup.md#install-on-the-host)), the Rust toolchain from `rust-toolchain.toml`, the ARM64 cross linker `aarch64-linux-gnu-gcc` and [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) (`cargo +nightly install --locked cargo-deny`). The first run needs network access to download dependencies.
 - For release checks, in addition: a nightly Rust toolchain, `cargo-fuzz` and `cargo-semver-checks` (`cargo +nightly install --locked cargo-fuzz cargo-semver-checks`).
 
 ## Assumptions
@@ -71,8 +71,8 @@ sh scripts/ci.sh
 Exit status `0` means that all gates pass. The script stops at the first failure. It checks:
 
 1. Tracked files contain no credentials, and the check itself passes its test.
-2. Code formatting.
-3. Lints (static checks), including missing documentation. Gates 3 to 5 include every cargo feature.
+2. Code formatting, also of `fuzz/`.
+3. Lints (static checks), including missing documentation, also of `fuzz/`. Gates 3 to 5 include every cargo feature.
 4. The documentation build, without warnings.
 5. All tests of the workspace.
 6. `docs/traceability.md` matches its sources. The sources follow the rules in [PS-02](#ps-02-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
@@ -167,7 +167,7 @@ This table states how each process requirement must be checked.
 | ID | Evidence | Result |
 |---|---|---|
 | P-01 | Review of the headers of all Rust, shell and TOML files: each states identity, purpose, responsibilities, what it does not own, dependencies (or none) and, where relevant, constraints. Not covered: Markdown documents, `LICENSE` and generated files. | pass |
-| P-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests. This lint does not cover trait implementation methods, documentation examples or `fuzz/`; those were searched and reviewed by hand, and `fuzz/`, with both targets, passed `cargo clippy` once. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
+| P-02 | `scripts/ci.sh` rejects a missing rustdoc comment in the workspace crates, including tests, and in `fuzz/`. This lint does not cover trait implementation methods or documentation examples; those were searched and reviewed by hand. Content was reviewed in the SDK crates, `aa-example`, the tests, the fuzz targets and `xtask`: parameters, results, errors and panics are described where they apply; thread safety is not repeated where the types imply it. | pass |
 | P-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite their source project with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size are cited by revision in the module header, and marked unverified, as are the session start, discovery, channel, ping and goodbye values in `engine.rs` and the session protocol of the design, the field numbers in `messages.rs`, the service values in `engine/services.rs`, `engine/controls.rs`, `engine/audio.rs` and `config.rs` and the service protocol of the design, the timeouts, ping times and goodbye wait in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite their sources by revision, and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite their sources and are marked unverified. Review of `aa-example`: the pixel density given to the phone cites its source with its file and revision and is marked unverified. No other crate has protocol facts. | pass |
 | P-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | P-06 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
