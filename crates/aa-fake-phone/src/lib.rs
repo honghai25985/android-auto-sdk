@@ -538,7 +538,8 @@ impl FakePhone {
             self.queue(
                 channel,
                 fragment.flags | FLAG_ENCRYPTED | flags,
-                // The plaintext length, as aasdk sends it (unverified).
+                // The plaintext length, as aasdk sends it and a phone states it
+                // (TC-916).
                 fragment.total_len,
                 payload,
             )?;

@@ -278,8 +278,8 @@ fn build_pipeline(
     description: &str,
 ) -> Result<(gst::Pipeline, AppSrc, Vec<gst::Element>), VideoError> {
     // `alignment=au`: each piece of the stream is a whole picture, so it is
-    // shown without waiting for the next one. That the phone sends one picture
-    // per message is unverified. `new` decodes in software: a hardware decoder,
+    // shown without waiting for the next one. One phone sends one picture per
+    // message (TC-922). `new` decodes in software: a hardware decoder,
     // such as `vah264dec` 1.24, holds each picture until the next arrives.
     let pipeline = gst::parse::launch(
         "appsrc name=source is-live=true format=time do-timestamp=true \

@@ -440,11 +440,11 @@ See [Need to Confirm](architecture.md#need-to-confirm), item 2.
 
 For each service that it knows, the core describes the service in the discovery response, answers its requests and reports typed events. It must not decode media. A service without a descriptor is run by the caller.
 
-The head unit must offer the audio outputs and the microphone, as existing head unit implementations do.
+The head unit must offer the audio outputs and the microphone: without them one phone opened no channel ([TC-917](verification.md#tc-917)).
 
 ### Video
 
-H.264 baseline, in one size and frame rate that the caller chooses. Both margins are sent as 0, because the message definition requires both fields.
+H.264 baseline, in one size and frame rate that the caller chooses. Both margins are sent as 0, because the message definition requires both fields. One phone did not need them ([TC-918](verification.md#tc-918)).
 
 ```mermaid
 sequenceDiagram
@@ -467,7 +467,7 @@ sequenceDiagram
 - A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
 - A phone below protocol major **6** must get one acknowledgement (session ID, count 1) for each media message.
 - A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes `2` and `3` ask for the screen of the head unit; mode `4` is projected without input focus.
-- The video focus is also sent unprompted after a setup, as another head unit implementation does.
+- The video focus must also be sent unprompted after a setup: without it one phone sent no video ([TC-919](verification.md#tc-919)).
 
 ### Touch and sensors
 

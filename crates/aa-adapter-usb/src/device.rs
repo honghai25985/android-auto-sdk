@@ -449,7 +449,7 @@ impl Bus for NusbBus {
     /// Satisfies: F-07, DS-04
     fn reset(&self, id: UsbId) -> Result<(), AoaError> {
         let device = find(id)?.open().wait().map_err(platform_error)?;
-        // Unverified: no reset was tried with a phone.
+        // A reset cleared a killed session with one phone (TC-920).
         device.reset().wait().map_err(platform_error)
     }
 }
