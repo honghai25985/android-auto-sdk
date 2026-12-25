@@ -2,7 +2,7 @@
 
 A portable software development kit (SDK), written in Rust, for the head-unit side of Android Auto projection. A head unit is the in-car device that shows the phone's projected screen. It is for developers who want to add a projection session to their platform through adapters.
 
-**Status:** early development. The SDK has not shown a projection of a real phone yet. Its core handles the video, touch and sensor channels, and offers audio that it drops, so there is no sound. Video and touch are tested against the fake phone, sensors only against hand-written bytes, and a real phone has not opened any of these channels yet: in one run without the audio services it went silent after service discovery. It runs a session up to service discovery and reconnects after failures, tested against a fake phone and, with a certificate it trusts, against one real phone over USB, including after a physical USB unplug and replug. To try it, see [Running the example application](docs/running.md).
+**Status:** early development. The SDK has shown the Android Auto screen of one real phone over USB. There is no sound: the audio is offered and dropped. Touch and sensors are not confirmed with a phone. It reconnects after failures, tested against a fake phone and, with a certificate it trusts, against one real phone over USB, including after a physical USB unplug and replug. To try it, see [Running the example application](docs/running.md).
 
 > [!IMPORTANT]
 > - This project is **unofficial and uncertified**. It is not affiliated with or endorsed by Google.
