@@ -60,9 +60,8 @@ pub struct Limits {
     /// Most bytes of frames that wait to be sent. More closes the session.
     /// Default: 1 MiB.
     pub max_pending_transmit_bytes: usize,
-    /// Most bytes of message bodies and video data in the events that wait to
-    /// be polled.
-    /// More closes the session. Keep it at or above
+    /// Most bytes of message bodies, video data and audio data in the events
+    /// that wait to be polled. More closes the session. Keep it at or above
     /// [`max_message_bytes`](Self::max_message_bytes), or one valid message
     /// closes the session. Default: 8 MiB.
     pub max_pending_event_bytes: usize,
@@ -103,6 +102,10 @@ impl Limits {
 
     /// Returns these limits with [`max_message_bytes`](Self::max_message_bytes)
     /// set to `bytes`; any value is valid. Never blocks; safe on any thread.
+    ///
+    /// Keep it at or below
+    /// [`max_pending_event_bytes`](Self::max_pending_event_bytes), or one
+    /// valid message can close the session.
     ///
     /// # Examples
     ///
