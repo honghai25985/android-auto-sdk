@@ -230,7 +230,7 @@ flowchart LR
 
 ## DS-10 Services
 
-Covers: F-06, F-08, F-09, F-10, F-11, F-12, Q-01, Q-02, Q-04, F-14
+Covers: F-06, F-08, F-09, F-10, F-11, F-12, Q-01, Q-02, Q-04, F-14, F-15
 
 For each service that it knows, the core describes the service in the discovery response, answers its requests and reports typed events. It must not decode media. A service without a descriptor is run by the caller.
 
@@ -246,6 +246,7 @@ flowchart LR
 - The core must offer only the services that the caller registered.
 - Media must stay encoded in the core. Decoding and playing belong to the adapters.
 - The caller must decide who has the screen: the phone, or the head unit for its own use.
+- The caller must list the vehicle sensors it can supply and give their values. The core must not read a vehicle.
 - Nothing may be recorded unless the phone has the microphone open.
 
 [Service protocol](design.md#service-protocol) has the messages and rules of each service.
@@ -279,7 +280,7 @@ Covers: F-08, F-09, F-11, F-12, Q-01, Q-02, F-14
 7. The limits of the [ping times](design.md#session-protocol) are choices of this project. One phone answered every ping at the default times ([TC-915](verification.md#tc-915)). Whether a phone asks for other times is not recorded. A wrong limit would end healthy sessions. Check with other phones.
 8. Which fields of the discovery response a current release needs. One phone opened no channel without the audio outputs and microphone ([TC-917](verification.md#tc-917)), and did not need the video margins ([TC-918](verification.md#tc-918)). A missing field could stop the session. Check with other releases.
 9. Whether phones accept the focus answers and the microphone response of the [service protocol](design.md#service-protocol). One phone accepted the microphone response ([TC-910](verification.md#tc-910)), played on under the focus answers ([TC-908](verification.md#tc-908), [TC-909](verification.md#tc-909)), sent no video without the unprompted video focus ([TC-919](verification.md#tc-919)), and stopped and restarted its video when the head unit took and gave back the screen ([TC-929](verification.md#tc-929)). A wrong layout could stop the media. Check with other phones.
-10. The [service messages](design.md#service-protocol) come from other projects. One phone sent video without acknowledgements, took touch ([TC-906](verification.md#tc-906)) and asked for the sensors ([TC-921](verification.md#tc-921)). Whether it acts on their values is not recorded. A wrong message could stop media or input. Check with other phones.
+10. The [service messages](design.md#service-protocol) come from other projects. One phone sent video without acknowledgements, took touch ([TC-906](verification.md#tc-906)) and asked for the sensors ([TC-921](verification.md#tc-921)). It also subscribed to speed, gear and parking brake ([TC-930](verification.md#tc-930)). Whether it acts on the values is not recorded, and no phone has read location, odometer or fuel. A wrong message could stop media or input. Check with other phones.
 11. Whether other phones send exactly one picture in each video message, as the [GStreamer adapter](design.md#gstreamer-adapter) assumes. One phone did ([TC-922](verification.md#tc-922)). If not, the picture would be damaged. Check with other phones.
 
 ## Related documents

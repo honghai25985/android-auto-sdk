@@ -98,7 +98,9 @@ pub(super) fn entry(service: Service) -> ServiceEntry {
     match service.kind {
         ServiceKind::Video(config) => entry.media_sink = Some(video_sink(config)),
         ServiceKind::Touch(config) => entry.input_source = Some(controls::input_source(config)),
-        ServiceKind::Sensors => entry.sensor_source = Some(controls::sensor_source()),
+        ServiceKind::Sensors => {
+            entry.sensor_source = Some(controls::sensor_source(service.vehicle_sensors));
+        }
         ServiceKind::Audio(stream) => entry.media_sink = Some(audio::audio_sink(stream)),
         ServiceKind::Microphone => entry.media_source = Some(audio::microphone()),
         ServiceKind::Opaque => {}

@@ -322,9 +322,10 @@ impl fmt::Debug for Event {
 }
 
 /// Why [`Engine::send_message`], [`Engine::send_touch`],
-/// [`Engine::send_key`] or [`Engine::send_rotary`] did not queue a message.
+/// [`Engine::send_key`], [`Engine::send_rotary`] or [`Engine::set_sensor`] did
+/// not queue a message.
 ///
-/// Satisfies: F-03, F-09, F-14, DS-09, DS-10
+/// Satisfies: F-03, F-09, F-14, F-15, DS-09, DS-10
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SendError {
@@ -336,6 +337,10 @@ pub enum SendError {
     /// The key is not one that the input service offers, or cannot be sent
     /// this way.
     KeyNotOffered,
+    /// No sensor service offers this sensor.
+    SensorNotOffered,
+    /// A position or a fuel level is outside its range.
+    InvalidSensor,
     /// The session ended, possibly because of this message (see the last
     /// [`Event::Closed`]), or is ending with a goodbye.
     Closed,
@@ -352,6 +357,8 @@ impl fmt::Display for SendError {
             Self::ChannelNotOpen => "the channel is not open",
             Self::InvalidTouch => "the touch is not valid",
             Self::KeyNotOffered => "the key is not offered",
+            Self::SensorNotOffered => "the sensor is not offered",
+            Self::InvalidSensor => "the sensor value is out of range",
             Self::Closed => "the session is closed",
         })
     }

@@ -5,9 +5,11 @@
 //!
 //! Does not own: encoding them or running the services (see the engine).
 //!
-//! Dependencies: the standard library only.
+//! Dependencies: the standard library and the sensor kinds of `vehicle`.
 //!
 //! Constraints: plain data, no I/O.
+
+use crate::SensorKind;
 
 /// Default of the identity texts that name the product.
 const DEFAULT_NAME: &str = "aa-lib";
@@ -40,6 +42,8 @@ pub struct Service {
     pub id: u8,
     /// What the service does.
     pub kind: ServiceKind,
+    /// Vehicle sensors of a sensor service.
+    pub(crate) vehicle_sensors: &'static [SensorKind],
 }
 
 impl Service {
@@ -53,6 +57,7 @@ impl Service {
         Self {
             id,
             kind: ServiceKind::Opaque,
+            vehicle_sensors: &[],
         }
     }
 
@@ -65,6 +70,7 @@ impl Service {
         Self {
             id,
             kind: ServiceKind::Video(config),
+            vehicle_sensors: &[],
         }
     }
 }
@@ -84,6 +90,7 @@ impl Service {
                 height,
                 keys: &[],
             }),
+            vehicle_sensors: &[],
         }
     }
 
@@ -114,7 +121,22 @@ impl Service {
         Self {
             id,
             kind: ServiceKind::Sensors,
+            vehicle_sensors: &[],
         }
+    }
+
+    /// Returns this sensor service with the sensors that the vehicle can
+    /// supply, besides driving status and night mode. Set their values with
+    /// [`Engine::set_sensor`](crate::Engine::set_sensor). A service of another
+    /// kind is returned unchanged.
+    ///
+    /// Satisfies: F-15, F-06
+    #[must_use]
+    pub fn with_vehicle_sensors(mut self, sensors: &'static [SensorKind]) -> Self {
+        if self.kind == ServiceKind::Sensors {
+            self.vehicle_sensors = sensors;
+        }
+        self
     }
 
     /// Returns the audio output of `stream` with number `id`.
@@ -125,6 +147,7 @@ impl Service {
         Self {
             id,
             kind: ServiceKind::Audio(stream),
+            vehicle_sensors: &[],
         }
     }
 
@@ -136,6 +159,7 @@ impl Service {
         Self {
             id,
             kind: ServiceKind::Microphone,
+            vehicle_sensors: &[],
         }
     }
 }

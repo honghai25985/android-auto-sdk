@@ -23,6 +23,7 @@ mod liveness;
 mod messages;
 mod tls;
 mod transmit;
+mod vehicle;
 
 pub mod wire;
 
@@ -34,3 +35,4 @@ pub use engine::{AudioFocus, CloseReason, Engine, Event, SendError, TouchAction,
 pub use error::CoreError;
 pub use limits::Limits;
 pub use tls::{Tls, TlsError};
+pub use vehicle::{Gear, Location, SensorKind, SensorValue};
