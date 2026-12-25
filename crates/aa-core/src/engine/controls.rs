@@ -219,8 +219,9 @@ impl Engine {
     /// Sets whether the driver is restricted, as while the vehicle moves: the
     /// phone is then asked to show no video and take no keyboard or voice
     /// input. A new engine is unrestricted, so a caller that knows the vehicle
-    /// state must set it. Tells the phone if it subscribed and the value
-    /// changed. May allocate; never blocks. A failure to send ends the session.
+    /// state must set it on every engine, also after a reconnection. Tells the
+    /// phone if it subscribed and the value changed. May allocate; never
+    /// blocks. A failure to send ends the session.
     ///
     /// Satisfies: F-10, DS-10
     pub fn set_driving_restricted(&mut self, restricted: bool) {

@@ -249,6 +249,7 @@ Either side ends a session by saying goodbye on channel 0.
 | Goodbye response | The other side | 16 | Empty |
 
 - The runner must connect again after a session ends, with a pause that grows to at most 5 seconds. It must give up on an incompatible version, and on TLS failing twice in a row while no phone has accepted the head unit.
+- The runner must let its host act on the running session at least every 10 ms, so that input of the user is not held back.
 - After a failed session, the runner must have the link reset and must discard input that is left over.
 - A message that the current step does not expect must end the session.
 - The caller must pass at most 16 KiB of received bytes per call and then take the events. The default event limit of 1024 is above what one such call can produce.
@@ -313,7 +314,7 @@ The sensor service offers driving status and night mode. F-10 asks for them if t
 
 - A touch must be refused unless it has 1 to 10 pointers, an index of one of them and positions inside the advertised touchscreen.
 - A sensor request must be answered with the response and then the current value. Night mode and the driving status must be sent again when the caller changes them.
-- The driving status is unrestricted until the caller sets it to restricted. A caller that knows the vehicle state must set it, or the phone allows everything while the vehicle moves.
+- The driving status is unrestricted until the caller sets it to restricted. A caller that knows the vehicle state must set it, on the engine of every new session, or the phone allows everything while the vehicle moves.
 - A request for a sensor that is not offered must not be answered.
 
 The message order and values come from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and from `VideoService.cpp`, `SensorService.cpp` and `InputService.cpp` of [openauto](https://github.com/f1xpl/openauto). The driving status value 31 comes from [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 10 lists what is open.
