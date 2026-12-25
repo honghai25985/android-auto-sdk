@@ -69,6 +69,49 @@ impl Service {
     }
 }
 
+impl Service {
+    /// Returns a touchscreen of `width` by `height` pixels, both above 0, with
+    /// number `id`. Give it the size of the video, so that the phone maps a
+    /// touch to what it shows. The engine runs its protocol.
+    ///
+    /// Satisfies: F-09, F-06
+    #[must_use]
+    pub fn touch(id: u8, width: u16, height: u16) -> Self {
+        Self {
+            id,
+            kind: ServiceKind::Touch(TouchConfig { width, height }),
+        }
+    }
+
+    /// Returns the sensor service with number `id`, which gives the phone the
+    /// driving status and night mode. The engine runs its protocol; set the
+    /// values with [`Engine::set_driving_restricted`](crate::Engine::set_driving_restricted)
+    /// and [`Engine::set_night_mode`](crate::Engine::set_night_mode).
+    ///
+    /// Satisfies: F-10, F-06
+    #[must_use]
+    pub fn sensors(id: u8) -> Self {
+        Self {
+            id,
+            kind: ServiceKind::Sensors,
+        }
+    }
+}
+
+/// Size of a touchscreen, in pixels.
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// Satisfies: F-09
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TouchConfig {
+    /// Width, in pixels.
+    pub width: u16,
+    /// Height, in pixels.
+    pub height: u16,
+}
+
 /// What a [`Service`] does, and so who runs its protocol.
 ///
 /// Plain data: `Copy`, `Send` and `Sync`.
@@ -81,6 +124,10 @@ pub enum ServiceKind {
     Opaque,
     /// Video output.
     Video(VideoConfig),
+    /// Touch input.
+    Touch(TouchConfig),
+    /// Driving status and night mode.
+    Sensors,
 }
 
 /// Size of the video the phone is asked for.

@@ -1,11 +1,13 @@
-//! The services whose protocol the engine runs.
+//! The dispatch to the services that the engine runs, their descriptors and
+//! the video service.
 //!
-//! Responsibilities: their descriptors and their channel messages.
+//! Responsibilities: the descriptors of all services and the video channel.
 //!
 //! Does not own: opening channels, encryption or the session (see the engine),
-//! or decoding the media.
+//! input and sensors (see `controls`), or decoding the media.
 //!
-//! Dependencies: the engine, the message bodies and the service settings.
+//! Dependencies: the engine, its `controls` submodule, the message bodies and
+//! the service settings.
 //!
 //! Constraints: no I/O. Bodies come from the phone and are untrusted.
 //!
@@ -18,7 +20,7 @@ use std::collections::BTreeMap;
 
 use prost::Message as _;
 
-use super::{CloseReason, Engine, Event};
+use super::{CloseReason, Engine, Event, controls};
 use crate::messages::{
     MediaAck, MediaConfig, MediaSetup, MediaSink, MediaStart, ServiceEntry, VideoEntry,
     VideoFocusNotification, VideoFocusRequest,
@@ -69,20 +71,25 @@ pub(super) struct State {
     pub(super) phone_major: u16,
     /// Session ID of each channel whose stream runs.
     streams: BTreeMap<u8, i32>,
+    /// What the sensor and input services remember.
+    pub(super) controls: super::controls::State,
 }
 
 /// Returns the advertised entry of `service`.
 ///
-/// Satisfies: F-06, F-08, DS-10
+/// Satisfies: F-06, F-08, F-09, F-10, DS-10
 pub(super) fn entry(service: Service) -> ServiceEntry {
-    let media_sink = match service.kind {
-        ServiceKind::Video(config) => Some(video_sink(config)),
-        ServiceKind::Opaque => None,
-    };
-    ServiceEntry {
+    let mut entry = ServiceEntry {
         id: i32::from(service.id),
-        media_sink,
+        ..ServiceEntry::default()
+    };
+    match service.kind {
+        ServiceKind::Video(config) => entry.media_sink = Some(video_sink(config)),
+        ServiceKind::Touch(config) => entry.input_source = Some(controls::input_source(config)),
+        ServiceKind::Sensors => entry.sensor_source = Some(controls::sensor_source()),
+        ServiceKind::Opaque => {}
     }
+    entry
 }
 
 /// Returns the descriptor of a video output of `config`.
@@ -112,7 +119,7 @@ fn video_sink(config: VideoConfig) -> MediaSink {
 /// # Errors
 ///
 /// The reason to close the session if it does not read.
-fn decode<M: prost::Message + Default>(id: u16, body: &[u8]) -> Result<M, CloseReason> {
+pub(super) fn decode<M: prost::Message + Default>(id: u16, body: &[u8]) -> Result<M, CloseReason> {
     M::decode(body).map_err(|_| malformed(id))
 }
 
@@ -133,20 +140,25 @@ impl Engine {
         id: u16,
         body: Vec<u8>,
     ) -> Result<(), CloseReason> {
-        // The first entry of an ID is the advertised one.
-        let kind = self
-            .head_unit
-            .services
-            .iter()
-            .find(|service| service.id == channel)
-            .map(|service| service.kind);
-        match kind {
+        match self.service_kind(channel) {
             Some(ServiceKind::Video(_)) => self.on_video(channel, id, body),
+            Some(ServiceKind::Touch(_)) => self.on_input(channel, id, body.len()),
+            Some(ServiceKind::Sensors) => self.on_sensor(channel, id, &body),
             Some(ServiceKind::Opaque) | None => {
                 self.report(Event::Message { channel, id, body });
                 Ok(())
             }
         }
+    }
+
+    /// Returns what the service of number `id` does. The first entry of a
+    /// number is the advertised one.
+    pub(super) fn service_kind(&self, id: u8) -> Option<ServiceKind> {
+        let services = &self.head_unit.services;
+        services
+            .iter()
+            .find(|service| service.id == id)
+            .map(|service| service.kind)
     }
 
     /// Handles a message of the video service on `channel`.
@@ -260,7 +272,12 @@ impl Engine {
     /// # Errors
     ///
     /// The reason to close the session.
-    fn send_service(&mut self, channel: u8, id: u16, body: &[u8]) -> Result<(), CloseReason> {
+    pub(super) fn send_service(
+        &mut self,
+        channel: u8,
+        id: u16,
+        body: &[u8],
+    ) -> Result<(), CloseReason> {
         let tls = self.tls.as_mut();
         self.transmit.push_encrypted(tls, channel, 0, id, body)
     }

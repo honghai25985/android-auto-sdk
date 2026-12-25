@@ -32,7 +32,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) and the video channel ([DS-10](#ds-10-services)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-runtime` crate, which runs one session after another ([DS-09](#ds-09-session)), the `aa-fake-phone` crate, a library and program that acts as the phone ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which has a `probe` command that switches a phone to accessory mode and a `run` command that holds sessions ([Running the example application](running.md)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)), and an authenticated session, with service discovery and reconnection after a lost link, has been reached with a certificate the phone trusts ([TC-904](verification.md#manual-test-cases)); the session also recovers from a physical USB unplug ([TC-901](verification.md#manual-test-cases)). With a certificate it does not trust, authentication correctly fails instead, though accessory mode, the transport and reconnection still work ([TC-902 and TC-903](verification.md#manual-test-cases)). All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) and the video, touch and sensor services ([DS-10](#ds-10-services)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-runtime` crate, which runs one session after another ([DS-09](#ds-09-session)), the `aa-fake-phone` crate, a library and program that acts as the phone ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which has a `probe` command that switches a phone to accessory mode and a `run` command that holds sessions ([Running the example application](running.md)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)), and an authenticated session, with service discovery and reconnection after a lost link, has been reached with a certificate the phone trusts ([TC-904](verification.md#manual-test-cases)); the session also recovers from a physical USB unplug ([TC-901](verification.md#manual-test-cases)). With a certificate it does not trust, authentication correctly fails instead, though accessory mode, the transport and reconnection still work ([TC-902 and TC-903](verification.md#manual-test-cases)). All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -271,7 +271,7 @@ The message order and values come from [LIVI](https://github.com/f-io/LIVI) at r
 
 ## DS-10 Services
 
-Covers: F-06, F-08, Q-01, Q-02, Q-04
+Covers: F-06, F-08, F-09, F-10, Q-01, Q-02, Q-04
 
 The core must run the protocol of each service that it knows: it describes the service in the discovery response, answers its requests and reports typed events. It must not decode media. A service without a descriptor is run by the caller.
 
@@ -295,7 +295,28 @@ Video is H.264 baseline in one size and frame rate that the caller chooses.
 - The caller must get one stop event for each start event. A repeated start is not reported, and a stop without a running stream is ignored. This holds while the session lasts: its end also ends a running stream, without a stop event.
 - A focus request must be answered with projected focus, and the caller must learn what the phone asked for.
 
-The message order and values come from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and from `VideoService.cpp` of [openauto](https://github.com/f1xpl/openauto). [Need to Confirm](#need-to-confirm) item 10 lists what is open.
+Touch input goes to the phone as an input report.
+
+| Message | Sender | Message ID | Content |
+|---|---|---|---|
+| Input report | Head unit | `0x8001` | Time in microseconds since the session started, and a touch: every pointer (x, y, ID), the index of the one that changed and the action |
+| Key binding request | Phone | `0x8002` | Keys it wants |
+| Key binding response | Head unit | `0x8003` | Status 0 |
+
+The sensor service offers driving status and night mode. F-10 asks for them if the protocol requires them: openauto (`SensorService.cpp`) and LIVI both offer them and answer the phone's subscription to the driving status, so this project treats them as required. No phone has confirmed it.
+
+| Message | Sender | Message ID | Content |
+|---|---|---|---|
+| Sensor request | Phone | `0x8001` | Sensor type: 10 night mode, 13 driving status |
+| Sensor response | Head unit | `0x8002` | Status 0 |
+| Sensor values | Head unit | `0x8003` | Night mode, or driving status: 0 unrestricted, 31 fully restricted |
+
+- A touch must be refused unless it has 1 to 10 pointers, an index of one of them and positions inside the advertised touchscreen.
+- A sensor request must be answered with the response and then the current value. Night mode and the driving status must be sent again when the caller changes them.
+- The driving status is unrestricted until the caller sets it to restricted. A caller that knows the vehicle state must set it, or the phone allows everything while the vehicle moves.
+- A request for a sensor that is not offered must not be answered.
+
+The message order and values come from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and from `VideoService.cpp`, `SensorService.cpp` and `InputService.cpp` of [openauto](https://github.com/f1xpl/openauto). The driving status value 31 comes from [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 10 lists what is open.
 
 ## Need to Confirm
 
@@ -308,7 +329,7 @@ The message order and values come from [LIVI](https://github.com/f-io/LIVI) at r
 7. The ping times of [DS-09](#ds-09-session), and where the phone states its own, come from other projects. The limits on those times and the two-interval timeout are choices of this project. A wrong rule would end healthy sessions. Check with a real phone.
 8. Which fields of the service discovery response a current Android Auto release needs, and whether it accepts an empty service list. A missing field could stop the session after authentication. Check with a real phone.
 9. Whether a phone waits for an answer to its audio or navigation focus requests. The core reports them as unhandled. A waiting phone could stop sending media. Check with a real phone when audio is added.
-10. The video messages of [DS-10](#ds-10-services) come from other projects and have not been exchanged with a phone. It is also open whether a phone on protocol 6 really sends video without acknowledgements, and whether it projects when no audio service is offered. A wrong rule would stop the video. Check with a real phone.
+10. The messages of [DS-10](#ds-10-services) come from other projects and have not been exchanged with a phone. It is also open whether a phone on protocol 6 really sends video without acknowledgements, and whether it projects when no audio service is offered. A wrong rule would stop the video or the input. Check with a real phone.
 
 ## Related documents
 

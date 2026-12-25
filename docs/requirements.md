@@ -113,8 +113,7 @@ These targets are goals. They are measured and reported in milestone M7 (T-07 in
 
 ## Need to Confirm
 
-1. F-10: whether the protocol requires driving status and night mode. This decides the scope of M3. Check against the protocol sources.
-2. T-01: whether the Raspberry Pi 4B can reach 1080p at 60 frames per second. This limits the expected video quality. Measure on the board.
+1. T-01: whether the Raspberry Pi 4B can reach 1080p at 60 frames per second. This limits the expected video quality. Measure on the board.
 
 ## Related documents
 

@@ -6,10 +6,10 @@
 //!
 //! Does not own: I/O, the transport, reading a clock, cryptography (see
 //! [`Tls`]), the send queue (`transmit`), the deadlines (`liveness`) or the
-//! protocols of the services (the `services` submodule).
+//! protocols of the services (the `services` and `controls` submodules).
 //!
 //! Dependencies: the `wire`, `tls`, `limits`, `config`, `messages`,
-//! `transmit`, `liveness`, `error` and `services` modules.
+//! `transmit`, `liveness`, `error`, `services` and `controls` modules.
 //!
 //! Constraints: no I/O and no operating system calls; single-threaded state.
 //!
@@ -17,7 +17,10 @@
 //! (`native/crates/livi-aa/src/session.rs` and `consts.rs`,
 //! `livi-aa-proto/proto/control.proto`) and aasdk at `046b3b3`.
 
+mod controls;
 mod services;
+
+pub use controls::{TouchAction, TouchPointer};
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
@@ -212,14 +215,18 @@ impl fmt::Debug for Event {
     }
 }
 
-/// Why [`Engine::send_message`] did not queue a message.
+/// Why [`Engine::send_message`] or [`Engine::send_touch`] did not queue a
+/// message.
 ///
-/// Satisfies: F-03, DS-09
+/// Satisfies: F-03, F-09, DS-09, DS-10
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SendError {
     /// The phone has not opened the channel.
     ChannelNotOpen,
+    /// The touch has no pointer or too many, names none of them as the one
+    /// that changed, or lies outside the advertised size.
+    InvalidTouch,
     /// The session ended, possibly because of this message (see the last
     /// [`Event::Closed`]), or is ending with a goodbye.
     Closed,
@@ -234,6 +241,7 @@ impl fmt::Display for SendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ChannelNotOpen => "the channel is not open",
+            Self::InvalidTouch => "the touch is not valid",
             Self::Closed => "the session is closed",
         })
     }
@@ -369,6 +377,8 @@ pub struct Engine {
     open_channels: BTreeSet<u8>,
     /// What the services that the engine runs remember.
     services: services::State,
+    /// When the session started; input times count from it.
+    started: Instant,
 }
 
 impl Engine {
@@ -395,6 +405,7 @@ impl Engine {
             event_bytes: 0,
             open_channels: BTreeSet::new(),
             services: services::State::default(),
+            started: now,
         };
         let mut version = VERSION_MAJOR.to_be_bytes().to_vec();
         version.extend_from_slice(&VERSION_MINOR.to_be_bytes());

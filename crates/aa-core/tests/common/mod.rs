@@ -152,7 +152,8 @@ pub fn frame(channel: u8, id: u16, body: &[u8]) -> Vec<u8> {
 #[allow(dead_code, reason = "not used by every test file")]
 pub fn running(limits: Limits, services: Vec<Service>) -> Engine {
     let mut head_unit = HeadUnit::default();
-    let ids: Vec<u8> = services.iter().map(|service| service.id).collect();
+    // A channel is opened once, however often its number is listed.
+    let ids: std::collections::BTreeSet<u8> = services.iter().map(|service| service.id).collect();
     head_unit.services = services;
     let mut engine = engine_at(limits, head_unit, now());
     engine.receive(&VERSION_OK, now());
