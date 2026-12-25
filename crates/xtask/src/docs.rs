@@ -1,7 +1,8 @@
 //! Parsing of the Markdown documents that define IDs.
 //!
 //! Responsibilities: read requirements, design sections, evidence, manual test
-//! cases and finished milestones, and check the references among them.
+//! cases, finished milestones and partly verified requirements, and check the
+//! references among them.
 //!
 //! Does not own: tags in code (see `scan`) or the wording of the documents.
 //!
@@ -38,6 +39,8 @@ const ID_DIGITS: usize = 2;
 const PROCESS_REQUIREMENTS: &str = "Process requirements";
 /// Line that lists the milestones whose requirements must be complete.
 const FINISHED: &str = "Finished milestones:";
+/// Start of the line that names requirements with only a part checked.
+const PARTLY: &str = "Partly verified:";
 
 /// One requirement row.
 pub(crate) struct Requirement {
@@ -88,6 +91,8 @@ pub(crate) struct Docs {
     pub(crate) manual: Vec<ManualCase>,
     /// Milestones that must have no gap.
     pub(crate) finished: BTreeSet<String>,
+    /// IDs whose checks cover only a part of the requirement.
+    pub(crate) partly: BTreeSet<String>,
 }
 
 impl Docs {
@@ -105,7 +110,9 @@ impl Docs {
         let verification = read(root, VERIFICATION)?;
         docs.read_records(VERIFICATION, &verification)?;
         docs.read_records(PROCESS, &process)?;
-        docs.read_finished(&visible_lines(&verification))?;
+        let lines = visible_lines(&verification);
+        docs.read_finished(&lines)?;
+        docs.read_partly(&lines)?;
         Ok(docs)
     }
 
@@ -292,6 +299,38 @@ impl Docs {
                 return Err(TraceError::at(file, line, message));
             }
             self.finished.insert(milestone);
+        }
+        Ok(())
+    }
+
+    /// Reads the `Partly verified:` lines, if any.
+    ///
+    /// Fails on an ID that no requirement has, a list on several lines, or the
+    /// words in another form, which would otherwise be ignored.
+    fn read_partly(&mut self, lines: &[(usize, String)]) -> Result<(), TraceError> {
+        let file = Path::new(VERIFICATION);
+        for (index, (line, text)) in lines.iter().enumerate() {
+            let Some(list) = text.trim().strip_prefix(PARTLY) else {
+                if text.to_lowercase().contains(&PARTLY.to_lowercase()) {
+                    let message = format!("a line with `{PARTLY}` must start with it");
+                    return Err(TraceError::at(file, *line, message));
+                }
+                continue;
+            };
+            let next = lines.get(index + 1);
+            if next.is_some_and(|next| wraps(Some(&lines[index]), next)) {
+                return Err(TraceError::at(file, line + 1, "IDs must be on one line"));
+            }
+            let Some(ids) = split_ids(list.trim()) else {
+                return Err(TraceError::at(file, *line, "empty ID entry"));
+            };
+            for id in ids {
+                // A misspelled ID would leave the requirement shown as verified.
+                if !self.requirements.contains_key(&id) {
+                    return Err(TraceError::at(file, *line, format!("unknown ID `{id}`")));
+                }
+                self.partly.insert(id);
+            }
         }
         Ok(())
     }

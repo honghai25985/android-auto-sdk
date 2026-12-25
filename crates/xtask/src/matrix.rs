@@ -283,6 +283,9 @@ struct Row {
     evidence: bool,
     /// A manual case has not passed or evidence has `fail`; outweighs other proof.
     unpassed: bool,
+    /// Status of a passing check: `partly verified` if the documents say that
+    /// the checks cover only a part.
+    passing: &'static str,
 }
 
 /// Tags of one kind that name requirement `id`, in tag order.
@@ -346,6 +349,11 @@ impl Row {
             tested: !automated.is_empty() || manual.iter().any(|c| c.passed),
             evidence: evidence == Some(&true),
             unpassed: docs.failed.contains(id) || manual.iter().any(|c| !c.passed),
+            passing: if docs.partly.contains(id) {
+                "partly verified"
+            } else {
+                "verified"
+            },
         }
     }
 
@@ -367,10 +375,11 @@ impl Row {
         )))
     }
 
-    /// `verified` needs a passing check; code alone is only `implemented`.
+    /// `verified` needs a passing check; code alone is only `implemented`. A
+    /// check of only a part gives `partly verified`.
     fn status(&self) -> &'static str {
         if !self.unpassed && (self.tested || self.evidence) {
-            "verified"
+            self.passing
         } else if self.code.is_empty() {
             "planned"
         } else {

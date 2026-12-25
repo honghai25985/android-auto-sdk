@@ -840,3 +840,41 @@ fn wrapped_lists_fail() {
     }
     assert!(missed.is_empty(), "{missed:#?}");
 }
+
+/// A requirement that the documents name as partly verified is not shown as
+/// verified, and the name must be a requirement.
+///
+/// Test case: PT-027
+/// Verifies: P-07
+#[test]
+fn partly_covered_requirements_are_marked() {
+    let tree = Tree::new("partly");
+    tree.write("docs/requirements.md", REQUIREMENTS);
+    let evidence = "| F-01 | x | pass |\n| F-02 | x | pass |\n";
+    tree.verification(evidence, "", "none\n\nPartly verified: F-01");
+    assert!(
+        tree.row("F-01").ends_with("| partly verified |"),
+        "{}",
+        tree.row("F-01")
+    );
+    assert!(
+        tree.row("F-02").ends_with("| verified |"),
+        "{}",
+        tree.row("F-02")
+    );
+
+    // Each of these would otherwise leave a requirement shown as verified.
+    for list in [
+        "Partly verified: F-99",
+        "Partly verified: F-01\nF-02",
+        "Partly verified: F-01\n, F-02",
+        "- Partly verified: F-01",
+        "Partly Verified: F-01",
+    ] {
+        tree.verification(evidence, "", &format!("none\n\n{list}"));
+        assert!(
+            tree.missed(list, "docs/verification.md:").is_none(),
+            "{list}"
+        );
+    }
+}

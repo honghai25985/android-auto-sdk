@@ -286,6 +286,8 @@ A milestone is listed here after each of its requirements meets these conditions
 
 Finished milestones: M1, M2, M3, M4, M5
 
+Partly verified: I-05, P-01, Q-04
+
 ## Need to Confirm
 
 1. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The runs in which a phone accepted the head unit used one that the developer obtained separately from the project; no certificate is shipped with the SDK or committed to the repository, and none should be. Confirm a source the project itself can rely on with the project owner.
