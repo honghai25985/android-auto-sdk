@@ -25,7 +25,8 @@ use std::time::{Duration, Instant};
 
 use aa_adapter_usb::{AccessoryIdentity, NusbBus, UsbId, open_accessory, recover_accessory};
 use aa_core::{
-    Engine, Event, FrameRate, HeadUnit, Limits, Resolution, Service, TlsError, VideoConfig,
+    AudioStream, Engine, Event, FrameRate, HeadUnit, Limits, Resolution, Service, TlsError,
+    VideoConfig,
 };
 use aa_platform::{TouchSource, Transport, VideoError, VideoOutput};
 use aa_runtime::{Attempt, Host, Options, Report, run};
@@ -42,6 +43,14 @@ const SENSOR_CHANNEL: u8 = 1;
 const VIDEO_CHANNEL: u8 = 2;
 /// Channel of the touch service.
 const TOUCH_CHANNEL: u8 = 3;
+/// Channel of the media audio output.
+const MEDIA_CHANNEL: u8 = 4;
+/// Channel of the speech audio output.
+const SPEECH_CHANNEL: u8 = 5;
+/// Channel of the system audio output.
+const SYSTEM_CHANNEL: u8 = 6;
+/// Channel of the microphone.
+const MICROPHONE_CHANNEL: u8 = 7;
 /// Size of the video and of the touchscreen: the smallest the phone offers, so
 /// that software decoding keeps up.
 const RESOLUTION: Resolution = Resolution::R800x480;
@@ -178,8 +187,9 @@ impl Host for App {
         }
     }
 
-    /// Returns an engine with a new TLS connection, which offers video, touch
-    /// and sensors if there is a window and no service otherwise.
+    /// Returns an engine with a new TLS connection, which offers video, touch,
+    /// sensors, audio and a microphone if there is a window and no service
+    /// otherwise.
     ///
     /// # Errors
     ///
@@ -194,6 +204,11 @@ impl Host for App {
                 Service::sensors(SENSOR_CHANNEL),
                 Service::video(VIDEO_CHANNEL, video),
                 Service::touch(TOUCH_CHANNEL, width, height),
+                // A phone expects audio too, although there is no sound yet.
+                Service::audio(MEDIA_CHANNEL, AudioStream::Media),
+                Service::audio(SPEECH_CHANNEL, AudioStream::Speech),
+                Service::audio(SYSTEM_CHANNEL, AudioStream::System),
+                Service::microphone(MICROPHONE_CHANNEL),
             ];
         }
         self.behind = false;

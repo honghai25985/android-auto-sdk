@@ -4,7 +4,7 @@ This guide explains how to hold an Android Auto projection session with the exam
 
 The phone and the application connect over USB (Universal Serial Bus) or TCP (Transmission Control Protocol). They secure the link with TLS (Transport Layer Security), using certificates and keys in PEM (Privacy-Enhanced Mail) text format.
 
-Without a window, the session authenticates the head unit, offers the phone no service and stays alive. With a window, the application offers video, touch, driving status and night mode. There is no audio.
+Without a window, the session authenticates the head unit, offers the phone no service and stays alive. With a window, the application offers video, touch, driving status, night mode, three audio outputs and a microphone. There is no sound yet: the audio is dropped and nothing is recorded, so a connected phone may play its sound nowhere.
 
 ## Table of Contents
 

@@ -6,10 +6,12 @@
 //!
 //! Does not own: I/O, the transport, reading a clock, cryptography (see
 //! [`Tls`]), the send queue (`transmit`), the deadlines (`liveness`) or the
-//! protocols of the services (the `services` and `controls` submodules).
+//! protocols of the services (the `services`, `controls` and `audio`
+//! submodules).
 //!
 //! Dependencies: the `wire`, `tls`, `limits`, `config`, `messages`,
-//! `transmit`, `liveness`, `error`, `services` and `controls` modules.
+//! `transmit`, `liveness`, `error`, `services`, `controls` and `audio`
+//! modules.
 //!
 //! Constraints: no I/O and no operating system calls; single-threaded state.
 //!
@@ -17,6 +19,7 @@
 //! (`native/crates/livi-aa/src/session.rs` and `consts.rs`,
 //! `livi-aa-proto/proto/control.proto`) and aasdk at `046b3b3`.
 
+mod audio;
 mod controls;
 mod services;
 
@@ -59,6 +62,10 @@ const CHANNEL_OPEN_RESPONSE: u16 = 8;
 const PING_REQUEST: u16 = 11;
 /// Message ID of a ping response (LIVI; unverified).
 const PING_RESPONSE: u16 = 12;
+/// Message ID of a navigation focus request (LIVI at `85a9bd2`; unverified).
+const NAVIGATION_FOCUS_REQUEST: u16 = 13;
+/// Message ID of an audio focus request (LIVI at `85a9bd2`; unverified).
+const AUDIO_FOCUS_REQUEST: u16 = 18;
 /// Message ID of a goodbye request (LIVI; unverified).
 const GOODBYE_REQUEST: u16 = 15;
 /// Message ID of a goodbye response (LIVI; unverified).
@@ -631,6 +638,12 @@ impl Engine {
             }
             (State::Discovery | State::Running, CONTROL_CHANNEL, PING_REQUEST) => {
                 self.on_ping(&body)
+            }
+            (State::Running, CONTROL_CHANNEL, AUDIO_FOCUS_REQUEST) => {
+                self.on_audio_focus(id, &body)
+            }
+            (State::Running, CONTROL_CHANNEL, NAVIGATION_FOCUS_REQUEST) => {
+                self.on_navigation_focus()
             }
             // The answer to a ping only shows that the phone is there, and
             // nothing else matters after our goodbye.
