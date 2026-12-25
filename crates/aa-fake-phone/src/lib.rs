@@ -1,17 +1,18 @@
-//! `aa-fake-phone`: the phone side of a session start, for tests without a
-//! phone.
+//! `aa-fake-phone`: the phone side of a session, for tests without a phone.
 //!
 //! The phone answers the version request, runs TLS as the server with a
 //! certificate made at run time, accepts only the expected head unit
-//! certificate and, after authentication complete, asks for the services.
+//! certificate, asks for the services, opens channels, exchanges messages,
+//! answers pings and says or answers goodbye. It refuses a wrong channel,
+//! encryption flag or version.
 //!
 //! It shows that both sides of this project agree. It does not show that a
 //! real phone behaves this way.
 //!
-//! Responsibilities: the phone's replies and the scripted faults.
+//! Responsibilities: the phone's messages and replies, and the scripted faults.
 //!
 //! Does not own: a transport (TCP is not built yet) or the frame layout, which
-//! `aa-core` defines.
+//! `aa-core` defines, or the TLS server settings (see `verifier`).
 //!
 //! Dependencies: `aa-core`, `rustls` with the `ring` provider, `rcgen`.
 //!
@@ -22,22 +23,18 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::VecDeque;
+mod verifier;
+
+use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
-use std::io::Write;
-use std::sync::Arc;
+use std::io::{self, Read, Write};
 
 use aa_core::CoreError;
 use aa_core::wire::{
-    Assembler, FLAG_ENCRYPTED, Frame, FrameDecoder, Message, encode_frame, fragments,
+    Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, FLAG_FIRST, FLAG_LAST, Frame, FrameDecoder, Message,
+    encode_frame, fragments,
 };
-use rustls::client::danger::HandshakeSignatureValid;
-use rustls::crypto::{CryptoProvider, ring};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, UnixTime};
-use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
-use rustls::{
-    DigitallySignedStruct, DistinguishedName, ServerConfig, ServerConnection, SignatureScheme,
-};
+use rustls::ServerConnection;
 
 /// Message ID of the version request (LIVI; unverified).
 const VERSION_REQUEST: u16 = 1;
@@ -52,12 +49,31 @@ const AUTH_COMPLETE: u16 = 4;
 const AUTH_OK: [u8; 2] = [0x08, 0x00];
 /// Message ID of the service discovery request (LIVI; unverified).
 const SERVICE_DISCOVERY_REQUEST: u16 = 5;
+/// Message ID of the service discovery response (LIVI; unverified).
+const SERVICE_DISCOVERY_RESPONSE: u16 = 6;
+/// Message ID of a channel open request (LIVI; unverified).
+const CHANNEL_OPEN_REQUEST: u16 = 7;
+/// Message ID of a ping request (LIVI; unverified).
+const PING_REQUEST: u16 = 11;
+/// Message ID of a ping response (LIVI; unverified).
+const PING_RESPONSE: u16 = 12;
+/// Message ID of a goodbye request (LIVI; unverified).
+const GOODBYE_REQUEST: u16 = 15;
+/// Message ID of a goodbye response (LIVI; unverified).
+const GOODBYE_RESPONSE: u16 = 16;
+/// Body of the phone's goodbye: protobuf field 1, `reason`, is 1 for a
+/// selection of the user (LIVI; unverified).
+const USER_SELECTION: [u8; 2] = [0x08, 0x01];
+/// The channel of the session's own messages (LIVI, aasdk; unverified).
+const CONTROL_CHANNEL: u8 = 0;
+/// The version that the head unit has to ask for, 6.1 (LIVI; unverified).
+const VERSION_ASKED: [u8; 4] = [0, 6, 0, 1];
 /// Version 6.1 and status 0, the response body that accepts (LIVI;
 /// unverified).
 const VERSION_ACCEPTED: [u8; 6] = [0, 6, 0, 1, 0, 0];
 /// Version 6.1 and status `0xffff`, the body that refuses (LIVI; unverified).
 const VERSION_REFUSED: [u8; 6] = [0, 6, 0, 1, 0xFF, 0xFF];
-/// Buffer limit of the phone, in bytes; far above what a session start sends.
+/// Buffer limit of the phone, in bytes; far above what a test session sends.
 const LIMIT_BYTES: usize = 1024 * 1024;
 
 /// What the phone does.
@@ -79,6 +95,10 @@ pub enum Script {
     Normal,
     /// Refuses the protocol version.
     IncompatibleVersion,
+    /// Behaves as expected up to service discovery, then answers nothing.
+    Silent,
+    /// Says goodbye as soon as it knows the services.
+    Goodbye,
 }
 
 /// Why the phone gave up. `Send` and `Sync`.
@@ -104,7 +124,8 @@ pub enum FakeError {
     /// TLS failed, for example because the head unit certificate is not the
     /// expected one.
     Tls(String),
-    /// The head unit sent bytes that break the frame layout.
+    /// The head unit sent bytes that break the frame layout, the encryption
+    /// state or the requested version.
     Protocol(CoreError),
     /// The head unit sent a message that the phone does not expect.
     UnexpectedMessage(u16),
@@ -155,6 +176,10 @@ pub struct FakePhone {
     assembler: Assembler,
     /// Frames that wait to be sent.
     transmit: VecDeque<Vec<u8>>,
+    /// Channels the phone asked to open.
+    channels: BTreeSet<u8>,
+    /// Encrypted messages of the head unit that wait to be read.
+    received: Vec<(u8, u16, Vec<u8>)>,
     /// Whether authentication complete has arrived.
     authenticated: bool,
 }
@@ -172,10 +197,12 @@ impl FakePhone {
     pub fn new(expected_certificate_der: Vec<u8>, script: Script) -> Result<Self, FakeError> {
         Ok(Self {
             script,
-            tls: server(expected_certificate_der)?,
+            tls: verifier::server(expected_certificate_der)?,
             decoder: FrameDecoder::new(LIMIT_BYTES),
             assembler: Assembler::new(LIMIT_BYTES),
             transmit: VecDeque::new(),
+            channels: BTreeSet::new(),
+            received: Vec::new(),
             authenticated: false,
         })
     }
@@ -190,9 +217,10 @@ impl FakePhone {
     /// Satisfies: I-05, DS-03
     pub fn receive(&mut self, bytes: &[u8]) -> Result<(), FakeError> {
         self.decoder.push(bytes).map_err(FakeError::Protocol)?;
-        while let Some(frame) = self.decoder.next_frame().map_err(FakeError::Protocol)? {
+        while let Some(mut frame) = self.decoder.next_frame().map_err(FakeError::Protocol)? {
+            self.decrypt(&mut frame)?;
             if let Some(message) = self.assembler.push(frame).map_err(FakeError::Protocol)? {
-                self.answer(&message)?;
+                self.answer(message)?;
             }
         }
         Ok(())
@@ -213,26 +241,166 @@ impl FakePhone {
         self.authenticated
     }
 
+    /// Asks to open the channel of the service `id`. Call only after
+    /// [`authenticated`](Self::authenticated) returns true.
+    ///
+    /// # Errors
+    ///
+    /// [`FakeError`] if the request cannot be encrypted or encoded.
+    ///
+    /// Satisfies: I-05, DS-03
+    pub fn open_channel(&mut self, id: u8) -> Result<(), FakeError> {
+        // Protobuf fields 1 (priority, 0) and 2 (service ID, a varint).
+        let mut body = vec![0x08, 0x00, 0x10];
+        if id < 0x80 {
+            body.push(id);
+        } else {
+            body.extend_from_slice(&[id, 1]);
+        }
+        self.channels.insert(id);
+        self.send_encrypted(id, FLAG_CONTROL, CHANNEL_OPEN_REQUEST, &body)
+    }
+
+    /// Sends a message of a service on `channel`, in one frame. Call only
+    /// after [`authenticated`](Self::authenticated) returns true.
+    ///
+    /// # Errors
+    ///
+    /// [`FakeError`] if it cannot be encrypted or does not fit one frame.
+    ///
+    /// Satisfies: I-05, DS-03
+    pub fn send(&mut self, channel: u8, id: u16, body: &[u8]) -> Result<(), FakeError> {
+        self.send_encrypted(channel, 0, id, body)
+    }
+
+    /// Returns the encrypted messages of the head unit since the last call, as
+    /// channel, message ID and body.
+    ///
+    /// Satisfies: I-05, DS-03
+    pub fn received(&mut self) -> Vec<(u8, u16, Vec<u8>)> {
+        std::mem::take(&mut self.received)
+    }
+
+    /// Replaces the payload of an encrypted frame by its plaintext.
+    ///
+    /// # Errors
+    ///
+    /// [`FakeError::Protocol`] if the frame is encrypted before authentication
+    /// or plaintext after it, and [`FakeError::Tls`] if it cannot be
+    /// decrypted.
+    fn decrypt(&mut self, frame: &mut Frame) -> Result<(), FakeError> {
+        let channel = frame.channel;
+        let encrypted = frame.flags & FLAG_ENCRYPTED != 0;
+        if encrypted != self.authenticated {
+            let error = if encrypted {
+                CoreError::UnexpectedEncrypted { channel }
+            } else {
+                CoreError::UnexpectedPlaintext { channel }
+            };
+            return Err(FakeError::Protocol(error));
+        }
+        if !encrypted {
+            return Ok(());
+        }
+        let mut input = frame.payload.as_slice();
+        let mut plaintext = Vec::new();
+        while !input.is_empty() {
+            if self.tls.read_tls(&mut input).map_err(tls_error)? == 0 {
+                return Err(tls_error("input after the end of the connection"));
+            }
+            self.tls.process_new_packets().map_err(tls_error)?;
+            match self.tls.reader().read_to_end(&mut plaintext) {
+                Err(error) if error.kind() != io::ErrorKind::WouldBlock => {
+                    return Err(tls_error(error));
+                }
+                _ => {}
+            }
+        }
+        frame.payload = plaintext;
+        Ok(())
+    }
+
     /// Replies to one message of the head unit.
     ///
     /// # Errors
     ///
-    /// [`FakeError`] if the message or its TLS bytes are refused.
-    fn answer(&mut self, message: &Message) -> Result<(), FakeError> {
+    /// [`FakeError`] if the message, its channel or its TLS bytes are refused.
+    fn answer(&mut self, message: Message) -> Result<(), FakeError> {
+        if self.authenticated {
+            return self.answer_encrypted(message);
+        }
+        if message.channel != CONTROL_CHANNEL {
+            return Err(FakeError::UnexpectedMessage(message.id));
+        }
         match message.id {
-            VERSION_REQUEST => {
-                let body = match self.script {
-                    Script::Normal => VERSION_ACCEPTED,
-                    Script::IncompatibleVersion => VERSION_REFUSED,
-                };
-                self.send(VERSION_RESPONSE, &body)
-            }
+            VERSION_REQUEST => self.answer_version(&message.body),
             TLS_HANDSHAKE => self.handshake(&message.body),
             AUTH_COMPLETE if !self.tls.is_handshaking() && message.body == AUTH_OK => {
                 self.authenticated = true;
-                self.send_encrypted(SERVICE_DISCOVERY_REQUEST)
+                self.send_encrypted(CONTROL_CHANNEL, 0, SERVICE_DISCOVERY_REQUEST, &[])
             }
             other => Err(FakeError::UnexpectedMessage(other)),
+        }
+    }
+
+    /// Answers the version request.
+    ///
+    /// # Errors
+    ///
+    /// [`FakeError::Protocol`] if it does not ask for version 6.1.
+    fn answer_version(&mut self, body: &[u8]) -> Result<(), FakeError> {
+        if body != VERSION_ASKED {
+            return Err(FakeError::Protocol(CoreError::MalformedMessage {
+                id: VERSION_REQUEST,
+            }));
+        }
+        let answer = match self.script {
+            Script::IncompatibleVersion => VERSION_REFUSED,
+            Script::Normal | Script::Silent | Script::Goodbye => VERSION_ACCEPTED,
+        };
+        self.send_plain(VERSION_RESPONSE, &answer)
+    }
+
+    /// Records a message sent after authentication and replies as the script
+    /// says.
+    ///
+    /// # Errors
+    ///
+    /// [`FakeError`] if the message is not one the head unit sends on that
+    /// channel.
+    fn answer_encrypted(&mut self, message: Message) -> Result<(), FakeError> {
+        let Message {
+            channel, id, body, ..
+        } = message;
+        let expected = if channel == CONTROL_CHANNEL {
+            matches!(
+                id,
+                SERVICE_DISCOVERY_RESPONSE
+                    | PING_REQUEST
+                    | PING_RESPONSE
+                    | GOODBYE_REQUEST
+                    | GOODBYE_RESPONSE
+            )
+        } else {
+            self.channels.contains(&channel)
+        };
+        if !expected {
+            return Err(FakeError::UnexpectedMessage(id));
+        }
+        let reply = match (self.script, channel, id) {
+            (Script::Silent, ..) => None,
+            (Script::Goodbye, CONTROL_CHANNEL, SERVICE_DISCOVERY_RESPONSE) => {
+                Some((GOODBYE_REQUEST, USER_SELECTION.to_vec()))
+            }
+            // The answer to a ping is its own body.
+            (_, CONTROL_CHANNEL, PING_REQUEST) => Some((PING_RESPONSE, body.clone())),
+            (_, CONTROL_CHANNEL, GOODBYE_REQUEST) => Some((GOODBYE_RESPONSE, Vec::new())),
+            _ => None,
+        };
+        self.received.push((channel, id, body));
+        match reply {
+            Some((id, body)) => self.send_encrypted(CONTROL_CHANNEL, 0, id, &body),
+            None => Ok(()),
         }
     }
 
@@ -253,7 +421,7 @@ impl FakePhone {
         }
         let output = self.tls_output()?;
         if !output.is_empty() {
-            self.send(TLS_HANDSHAKE, &output)?;
+            self.send_plain(TLS_HANDSHAKE, &output)?;
         }
         result
     }
@@ -276,50 +444,59 @@ impl FakePhone {
     /// # Errors
     ///
     /// [`FakeError::Protocol`] if a frame cannot be encoded.
-    fn send(&mut self, id: u16, body: &[u8]) -> Result<(), FakeError> {
+    fn send_plain(&mut self, id: u16, body: &[u8]) -> Result<(), FakeError> {
         let mut message = id.to_be_bytes().to_vec();
         message.extend_from_slice(body);
         for fragment in fragments(&message) {
-            self.queue(fragment.flags, fragment.total_len, fragment.chunk.to_vec())?;
-        }
-        Ok(())
-    }
-
-    /// Queues an encrypted message without a body on the control channel. It
-    /// fits in one frame.
-    ///
-    /// # Errors
-    ///
-    /// [`FakeError`] if it cannot be encrypted or encoded.
-    fn send_encrypted(&mut self, id: u16) -> Result<(), FakeError> {
-        self.tls
-            .writer()
-            .write_all(&id.to_be_bytes())
-            .map_err(tls_error)?;
-        let payload = self.tls_output()?;
-        for fragment in fragments(&id.to_be_bytes()) {
             self.queue(
-                fragment.flags | FLAG_ENCRYPTED,
+                CONTROL_CHANNEL,
+                fragment.flags,
                 fragment.total_len,
-                payload.clone(),
+                fragment.chunk.to_vec(),
             )?;
         }
         Ok(())
     }
 
-    /// Encodes one control channel frame into the send queue.
+    /// Queues an encrypted message in one frame. `flags` are added to those
+    /// of the frame.
+    ///
+    /// # Errors
+    ///
+    /// [`FakeError`] if it cannot be encrypted or does not fit one frame.
+    fn send_encrypted(
+        &mut self,
+        channel: u8,
+        flags: u8,
+        id: u16,
+        body: &[u8],
+    ) -> Result<(), FakeError> {
+        let mut message = id.to_be_bytes().to_vec();
+        message.extend_from_slice(body);
+        self.tls.writer().write_all(&message).map_err(tls_error)?;
+        let payload = self.tls_output()?;
+        self.queue(
+            channel,
+            FLAG_FIRST | FLAG_LAST | FLAG_ENCRYPTED | flags,
+            None,
+            payload,
+        )
+    }
+
+    /// Encodes one frame into the send queue.
     ///
     /// # Errors
     ///
     /// [`FakeError::Protocol`] if it cannot be encoded.
     fn queue(
         &mut self,
+        channel: u8,
         flags: u8,
         total_len: Option<u32>,
         payload: Vec<u8>,
     ) -> Result<(), FakeError> {
         let frame = Frame {
-            channel: 0,
+            channel,
             flags,
             total_len,
             payload,
@@ -334,103 +511,4 @@ impl FakePhone {
 /// Turns a TLS or I/O error into the phone's error.
 fn tls_error(error: impl fmt::Display) -> FakeError {
     FakeError::Tls(error.to_string())
-}
-
-/// Returns a TLS 1.2 server with a new certificate that accepts only the
-/// client certificate `expected_der`.
-///
-/// # Errors
-///
-/// [`FakeError::Setup`] if the certificate or the settings cannot be made.
-fn server(expected_der: Vec<u8>) -> Result<ServerConnection, FakeError> {
-    let setup = |error: &dyn fmt::Display| FakeError::Setup(error.to_string());
-    let own =
-        rcgen::generate_simple_self_signed(vec!["phone".to_owned()]).map_err(|e| setup(&e))?;
-    let key = PrivateKeyDer::try_from(own.signing_key.serialize_der()).map_err(|e| setup(&e))?;
-    // ring is deprecated for lacking post-quantum key exchange, which TLS 1.2
-    // does not have.
-    #[allow(deprecated)]
-    let provider = ring::default_provider();
-    let verifier = Arc::new(ExpectedHeadUnit {
-        certificate: expected_der,
-        provider: provider.clone(),
-    });
-    let config = ServerConfig::builder_with_provider(Arc::new(provider))
-        .with_protocol_versions(&[&rustls::version::TLS12])
-        .map_err(|e| setup(&e))?
-        .with_client_cert_verifier(verifier)
-        .with_single_cert(vec![own.cert.der().clone()], key)
-        .map_err(|e| setup(&e))?;
-    ServerConnection::new(Arc::new(config)).map_err(|e| setup(&e))
-}
-
-/// Accepts one head unit certificate, from a client that holds its key.
-#[derive(Debug)]
-struct ExpectedHeadUnit {
-    /// The DER bytes that the client must offer.
-    certificate: Vec<u8>,
-    /// Supplies the signature algorithms.
-    provider: CryptoProvider,
-}
-
-impl ClientCertVerifier for ExpectedHeadUnit {
-    /// Offers no hints.
-    fn root_hint_subjects(&self) -> &[DistinguishedName] {
-        &[]
-    }
-
-    /// Compares the offered certificate with the expected one.
-    ///
-    /// # Errors
-    ///
-    /// If they differ.
-    fn verify_client_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _now: UnixTime,
-    ) -> Result<ClientCertVerified, rustls::Error> {
-        if end_entity.as_ref() != self.certificate {
-            return Err(rustls::Error::General(
-                "not the expected head unit certificate".to_owned(),
-            ));
-        }
-        Ok(ClientCertVerified::assertion())
-    }
-
-    /// Checks that the client holds the key of its certificate.
-    ///
-    /// # Errors
-    ///
-    /// If the signature does not fit.
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        certificate: &CertificateDer<'_>,
-        signature: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        let algorithms = &self.provider.signature_verification_algorithms;
-        rustls::crypto::verify_tls12_signature(message, certificate, signature, algorithms)
-    }
-
-    /// Refuses: TLS 1.3 is not offered.
-    ///
-    /// # Errors
-    ///
-    /// Always.
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _certificate: &CertificateDer<'_>,
-        _signature: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Err(rustls::Error::General("TLS 1.3 is not offered".to_owned()))
-    }
-
-    /// Returns the schemes of the provider.
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
-    }
 }

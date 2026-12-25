@@ -15,7 +15,7 @@ This document describes the design of the Android Auto receiver SDK and the reas
 - [DS-06 Traceability](#ds-06-traceability)
 - [DS-07 Credentials](#ds-07-credentials)
 - [DS-08 Framing and reassembly](#ds-08-framing-and-reassembly)
-- [DS-09 Session start](#ds-09-session-start)
+- [DS-09 Session](#ds-09-session)
 - [Need to Confirm](#need-to-confirm)
 - [Related documents](#related-documents)
 
@@ -31,7 +31,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to authentication complete ([DS-09](#ds-09-session-start)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-fake-phone` crate, which acts as the phone for that session start in tests ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-fake-phone` crate, which acts as the phone for a whole session in tests ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -70,7 +70,7 @@ Each crate has its own `src/` and `tests/`. The Yocto layer is `meta-aa-receiver
 | `aa-platform` | Interfaces (Rust traits) |
 | `aa-runtime` | Default runner |
 | `aa-tls` | TLS client, with `rustls` and `ring` |
-| `aa-fake-phone` | Phone side of the session start, for tests |
+| `aa-fake-phone` | Phone side of a session, for tests |
 | `aa-adapter-*` | OS and board adapters |
 | `aa-example` | Example application |
 
@@ -86,7 +86,7 @@ flowchart TD
     Ifaces --> Core
 ```
 
-The dependency rule: the core depends on no OS, transport, multimedia or GUI crate. OS and board code must live only in adapter crates and example applications. PC and Raspberry Pi builds differ only there and in configuration.
+The dependency rule: the core depends on no OS, transport, multimedia or GUI crate. Its only dependency is `prost`, for protobuf encoding. OS and board code must live only in adapter crates and example applications. PC and Raspberry Pi builds differ only there and in configuration.
 
 - Adapters implement the interfaces: transport (the `nusb` USB library, TCP), video and audio (GStreamer, ALSA), input, microphone, storage and logging.
 - An interface is added in the milestone that first needs it. Vehicle sensor, Bluetooth and wireless interfaces arrive in M6 unless a session needs them earlier.
@@ -115,7 +115,7 @@ The protocol sources are the public AOA documentation, then these GPL-3.0 projec
 
 Covers: F-02, F-07, F-13, I-05
 
-USB bulk and TCP must use one transport interface that handles partial transfers. Over TCP, the SDK is the client. It must connect to the fake phone peer, or to the developer head unit server on the phone. The fake phone peer and session replay must allow tests without a phone. The `aa-fake-phone` crate acts as the phone for the session start, in memory; it does not offer TCP. A wireless interface arrives in M6 unless a session needs it earlier.
+USB bulk and TCP must use one transport interface that handles partial transfers. Over TCP, the SDK is the client. It must connect to the fake phone peer, or to the developer head unit server on the phone. The fake phone peer and session replay must allow tests without a phone. The `aa-fake-phone` crate acts as the phone for a whole session, in memory; it does not offer TCP. A wireless interface arrives in M6 unless a session needs it earlier.
 
 ## DS-04 AOA setup
 
@@ -209,11 +209,11 @@ The link carries frames. A channel is a numbered stream of messages that shares 
 
 The layout comes from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 6 lists what is open.
 
-## DS-09 Session start
+## DS-09 Session
 
-Covers: F-04, F-05, Q-02
+Covers: F-03, F-04, F-05, F-06, F-07, Q-02, Q-04
 
-The core must take these steps in order on channel 0, all without encryption. The head unit is the TLS client.
+The core must take these steps in order on channel 0. Steps up to authentication complete are unencrypted, the later ones encrypted. The head unit is the TLS client.
 
 | Step | Sender | Message ID | Content |
 |---|---|---|---|
@@ -221,6 +221,29 @@ The core must take these steps in order on channel 0, all without encryption. Th
 | Version response | Phone | 2 | Major, minor, status; `0xffff` means incompatible |
 | TLS handshake | Both | 3 | TLS 1.2 handshake bytes |
 | Authentication complete | Head unit | 4 | Status 0 |
+| Service discovery request | Phone | 5 | Not read: it names the phone |
+| Service discovery response | Head unit | 6 | Identity and services |
+
+After discovery the phone opens one channel per service. The channel number is the service ID, and the frames carry the control flag.
+
+| Message | Sender | Message ID | Content |
+|---|---|---|---|
+| Channel open request | Phone | 7 | Priority and service ID |
+| Channel open response | Head unit | 8 | Status 0 |
+
+Once the services are advertised, both sides ping on channel 0 to show that the link works.
+
+| Message | Sender | Message ID | Content |
+|---|---|---|---|
+| Ping request | Either | 11 | Time of the sender, in nanoseconds |
+| Ping response | The other side | 12 | The same time |
+
+Either side ends a session by saying goodbye on channel 0.
+
+| Message | Sender | Message ID | Content |
+|---|---|---|---|
+| Goodbye request | Either | 15 | Reason; 1 is a selection of the user |
+| Goodbye response | The other side | 16 | Empty |
 
 - A message that the current step does not expect must end the session.
 - The caller must pass at most 16 KiB of received bytes per call and then take the events. The default event limit of 1024 is above what one such call can produce.
@@ -228,17 +251,30 @@ The core must take these steps in order on channel 0, all without encryption. Th
 - A frame must be unencrypted before authentication complete and encrypted after it.
 - Events that wait to be read, and frames that wait to be sent, must be bounded. Passing a limit ends the session.
 - The reason for the end of a session must be reported once, without received data.
+- The service list must hold only the services that the caller registered, each once, never channel 0.
+- A second discovery request must end the session.
+- A channel must open only for a registered service, on its own number, once. Any other open request must end the session, and so must a message on a channel that is not open, other than channel 0.
+- Messages on an open channel must reach the caller with their body. The bytes that wait to be read must be bounded.
+- Printed events must hold no message bytes.
+- After discovery the head unit must ping every 1.5 s, and a session without any message from the phone for 5 s must end.
+- The phone may ask for other ping times after the status of its version response. A time outside 100 ms to 60 s, or unreadable, must keep the default, and the timeout must be at least two intervals, so that a ping can be answered in time.
+- A goodbye of the phone must be answered and end the session. A shutdown by the caller must say goodbye and end on the answer or after 1 s; before authentication it must end at once. After its own goodbye the head unit must ignore all other messages.
+- After a TLS failure the TLS alert must stay ready to send.
+- A session whose phone has not sent the discovery request 30 s after its start must end. The time is passed into the core, and the core names its next deadline.
 
 The message order and values come from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 2 lists what is open.
 
 ## Need to Confirm
 
 1. Whether a current Android Auto release accepts the test credentials of the developer. Without this, no real session is possible. Check with a real phone in M0, and again after phone updates.
-2. The session start of [DS-09](#ds-09-session-start), including that the TLS handshake is carried inside protocol messages, comes from other projects and has not been exchanged with a phone. A wrong step would stop every session. Check with a real phone.
+2. The session of [DS-09](#ds-09-session), including that the TLS handshake is carried inside protocol messages, comes from other projects and has not been exchanged with a phone. A wrong step would stop every session. Check with a real phone.
 3. Whether the developer head unit server on the phone accepts a TCP connection from the SDK. This affects testing without USB. Check with a real phone.
 4. Whether a phone needs a zero-length packet after a USB write that ends on a packet boundary. The USB adapter sends none. Without it, the phone could hold back the data until more arrives. Check with a real phone in M2.
 5. Whether Linux has already selected USB configuration 1 when the phone returns in accessory mode. The AOA documentation asks the host to select it, and the USB adapter relies on the operating system for this. With one phone on Linux Mint 22.3, the adapter could claim the interface without selecting it. Check with other phones and hosts.
 6. The frame layout of [DS-08](#ds-08-framing-and-reassembly) comes from other projects, and no frame has been exchanged with a phone. The sources also disagree on whether the total length counts plaintext or encrypted bytes. A wrong layout would stop every session. Check with a real phone.
+7. The ping times of [DS-09](#ds-09-session), and where the phone states its own, come from other projects. The limits on those times and the two-interval timeout are choices of this project. A wrong rule would end healthy sessions. Check with a real phone.
+8. Which fields of the service discovery response a current Android Auto release needs, and whether it accepts an empty service list. A missing field could stop the session after authentication. Check with a real phone.
+9. Whether a phone waits for an answer to its audio or navigation focus requests. The core reports them as unhandled. A waiting phone could stop sending media. Check with a real phone when audio is added.
 
 ## Related documents
 

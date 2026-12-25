@@ -26,6 +26,11 @@ const DEFAULT_MAX_PENDING_EVENTS: usize = 1024;
 /// Source: project default, not a protocol value.
 const DEFAULT_MAX_PENDING_TRANSMIT_BYTES: usize = 1024 * 1024;
 
+/// Default of [`Limits::max_pending_event_bytes`], in bytes (8 MiB).
+///
+/// Source: project default, not a protocol value; twice the largest message.
+const DEFAULT_MAX_PENDING_EVENT_BYTES: usize = 8 * 1024 * 1024;
+
 /// Default of [`Limits::max_message_bytes`], in bytes (4 MiB).
 ///
 /// Source: project default, not a protocol value; chosen to hold a video
@@ -55,6 +60,11 @@ pub struct Limits {
     /// Most bytes of frames that wait to be sent. More closes the session.
     /// Default: 1 MiB.
     pub max_pending_transmit_bytes: usize,
+    /// Most bytes of message bodies in the events that wait to be polled.
+    /// More closes the session. Keep it at or above
+    /// [`max_message_bytes`](Self::max_message_bytes), or one valid message
+    /// closes the session. Default: 8 MiB.
+    pub max_pending_event_bytes: usize,
 }
 
 impl Default for Limits {
@@ -65,6 +75,7 @@ impl Default for Limits {
             max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
             max_pending_events: DEFAULT_MAX_PENDING_EVENTS,
             max_pending_transmit_bytes: DEFAULT_MAX_PENDING_TRANSMIT_BYTES,
+            max_pending_event_bytes: DEFAULT_MAX_PENDING_EVENT_BYTES,
         }
     }
 }
@@ -143,6 +154,25 @@ impl Limits {
     #[must_use]
     pub fn with_max_pending_transmit_bytes(mut self, bytes: usize) -> Self {
         self.max_pending_transmit_bytes = bytes;
+        self
+    }
+
+    /// Returns these limits with [`max_pending_event_bytes`](Self::max_pending_event_bytes)
+    /// set to `bytes`; any value is valid. Never blocks; safe on any thread.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use aa_core::Limits;
+    ///
+    /// let limits = Limits::default().with_max_pending_event_bytes(4);
+    /// assert_eq!(limits.max_pending_event_bytes, 4);
+    /// ```
+    ///
+    /// Satisfies: Q-02
+    #[must_use]
+    pub fn with_max_pending_event_bytes(mut self, bytes: usize) -> Self {
+        self.max_pending_event_bytes = bytes;
         self
     }
 }

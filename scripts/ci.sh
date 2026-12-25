@@ -34,6 +34,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 cargo test --workspace
+bash scripts/test-check-core-deps.sh
 bash scripts/check-core-deps.sh
 cargo xtask trace --check
 # I-03: ARM64 cross-build; the linker is set in .cargo/config.toml.

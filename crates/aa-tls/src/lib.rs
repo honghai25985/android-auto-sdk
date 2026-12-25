@@ -28,7 +28,7 @@
 #![forbid(unsafe_code)]
 
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
@@ -91,13 +91,16 @@ impl std::error::Error for CredentialError {}
 /// # Examples
 ///
 /// ```no_run
-/// use aa_core::{Engine, Limits};
+/// use std::time::Instant;
+///
+/// use aa_core::{Engine, HeadUnit, Limits};
 /// use aa_tls::TlsClient;
 ///
 /// let certificate = std::fs::read("head-unit.crt")?;
 /// let key = std::fs::read("head-unit.key")?;
 /// let client = TlsClient::new(&certificate, &key)?;
-/// let engine = Engine::new(Limits::default(), client.connect()?);
+/// let tls = client.connect()?;
+/// let engine = Engine::new(Limits::default(), HeadUnit::default(), tls, Instant::now());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -167,8 +170,11 @@ impl TlsClient {
     pub fn connect(&self) -> Result<Box<dyn Tls>, TlsError> {
         // The phone has no host name. An IP address makes rustls send none.
         let name = ServerName::IpAddress(Ipv4Addr::UNSPECIFIED.into());
-        let connection =
+        let mut connection =
             ClientConnection::new(Arc::clone(&self.config), name).map_err(|e| failed(&e))?;
+        // The caller bounds what it writes; a limit here would make large
+        // writes fail.
+        connection.set_buffer_limit(None);
         Ok(Box::new(Connection(connection)))
     }
 }
@@ -205,14 +211,26 @@ impl Tls for Connection {
                 _ => {}
             }
             // No more data can follow, so waiting for it would never end.
-            // shortcut: rustls ignores a warning-level close during the
-            // handshake; the setup timeout of the session (not built yet) has
-            // to end that case.
+            // rustls ignores a warning-level close during the handshake; the
+            // setup timeout of the session ends that case.
             if state.peer_has_closed() {
                 return Err(failed(&"the phone closed the TLS connection"));
             }
         }
         Ok(())
+    }
+
+    /// Encrypts `plaintext` into the waiting TLS bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] while the handshake runs, or if `rustls` cannot write.
+    fn write_plaintext(&mut self, plaintext: &[u8]) -> Result<(), TlsError> {
+        // rustls would keep early data for later instead of refusing it.
+        if self.0.is_handshaking() {
+            return Err(failed(&"the handshake has not ended"));
+        }
+        self.0.writer().write_all(plaintext).map_err(|e| failed(&e))
     }
 
     /// Moves the waiting TLS bytes to `out`.

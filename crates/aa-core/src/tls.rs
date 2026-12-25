@@ -1,7 +1,7 @@
 //! The TLS interface of the core.
 //!
-//! Responsibilities: the byte-in, byte-out contract of the handshake and of
-//! decryption, and its error.
+//! Responsibilities: the byte-in, byte-out contract of the handshake, of
+//! decryption and of encryption, and its error.
 //!
 //! Does not own: cryptography or credentials (see the `aa-tls` crate).
 //!
@@ -33,6 +33,16 @@ pub trait Tls: Send {
     /// [`TlsError`] if the bytes are not valid TLS or the phone closed the
     /// connection. The connection is then unusable.
     fn read_tls(&mut self, input: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError>;
+
+    /// Encrypts all of `plaintext`. The TLS bytes are held, without a limit,
+    /// until [`take_output`](Self::take_output) takes them, so the caller
+    /// bounds what it writes.
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] while the handshake runs, and the connection stays usable;
+    /// or if encryption fails, and the connection is then unusable.
+    fn write_plaintext(&mut self, plaintext: &[u8]) -> Result<(), TlsError>;
 
     /// Appends the TLS bytes that wait to be sent to `out`, and forgets them.
     fn take_output(&mut self, out: &mut Vec<u8>);

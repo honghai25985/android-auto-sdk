@@ -2,7 +2,7 @@
 # Responsibilities: package data and lint inheritance of aa-core.
 # Does not own: the workspace settings and the dependency check
 #              (scripts/check-core-deps.sh).
-# Dependencies: none besides the standard library.
+# Dependencies: prost and its dependencies, and nothing else.
 # Consumer:    cargo.
 # Constraints: no OS, board, multimedia or GUI dependency.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -13,6 +13,10 @@ version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+
+[dependencies]
+# Protobuf encoding. License: Apache-2.0.
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 
 [lints]
 workspace = true

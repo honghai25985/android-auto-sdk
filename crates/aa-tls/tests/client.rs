@@ -1,7 +1,7 @@
 //! Tests of `aa_tls` against a `rustls` server in memory.
 //!
-//! Responsibilities: the handshake, the offered certificate, decryption and
-//! rejected input.
+//! Responsibilities: the handshake, the offered certificate, decryption,
+//! encryption and rejected input.
 //!
 //! Does not own: the session protocol (see `aa-fake-phone`).
 //!
@@ -9,7 +9,7 @@
 //!
 //! Constraints: no I/O; certificates are generated at run time.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::Arc;
 
 use aa_core::Tls;
@@ -283,4 +283,51 @@ fn damaged_pem_is_refused_with_fixed_text() {
         TlsClient::new(damaged, key.as_bytes()).err(),
         invalid("damaged certificate PEM")
     );
+}
+
+/// Reads `wire` into the server and returns what it decrypts.
+fn decrypt(server: &mut ServerConnection, wire: &[u8]) -> Vec<u8> {
+    let mut input = wire;
+    let mut plaintext = Vec::new();
+    while !input.is_empty() {
+        server.read_tls(&mut input).expect("server read");
+        server.process_new_packets().expect("server process");
+        // Stops with WouldBlock once the buffered data is out.
+        let _ = server.reader().read_to_end(&mut plaintext);
+    }
+    plaintext
+}
+
+/// What the client encrypts arrives at the server, also past one record and
+/// past the default buffer of `rustls`.
+///
+/// Test case: TC-116
+/// Verifies: F-05
+#[test]
+fn written_data_arrives_encrypted() {
+    let (mut tls, mut server) = connected();
+    let data: Vec<u8> = (0..=u8::MAX).cycle().take(100_000).collect();
+    for message in [b"hello".as_slice(), &data] {
+        tls.write_plaintext(message).expect("write");
+        let mut wire = Vec::new();
+        tls.take_output(&mut wire);
+        assert!(!wire.windows(message.len()).any(|w| w == message));
+        assert_eq!(decrypt(&mut server, &wire), message);
+    }
+}
+
+/// Nothing can be written before the handshake ends.
+///
+/// Test case: TC-117
+/// Verifies: F-05
+#[test]
+fn writing_during_the_handshake_is_an_error() {
+    let pair = credentials();
+    let client = TlsClient::new(
+        pair.cert.pem().as_bytes(),
+        pair.signing_key.serialize_pem().as_bytes(),
+    )
+    .expect("credentials");
+    let mut tls = client.connect().expect("connect");
+    assert!(tls.write_plaintext(b"early").is_err());
 }
