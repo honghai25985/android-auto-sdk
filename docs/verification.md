@@ -144,6 +144,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-909"></a>TC-909 | In such a run, play music and start navigation in Google Maps. The music gets quieter during the spoken prompts. | F-11 | pass |
 | <a id="tc-910"></a>TC-910 | In such a run, ask the phone's assistant a question by voice. The answer fits the question. | F-12 | pass |
 | <a id="tc-911"></a>TC-911 | On a Raspberry Pi 4B, run the application with a phone and `--video "v4l2h264dec ! videoconvert ! xvimagesink"`. The picture is right, touch works and music is heard. | F-08, F-09, F-11 | pass |
+| <a id="tc-912"></a>TC-912 | On a Raspberry Pi 4B, run `cargo test -p aa-adapter-gstreamer --features gstreamer --test pipeline -- --ignored`. The hardware decoder gives out one picture without waiting for the next. | F-08, Q-02 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -218,6 +219,8 @@ TC-911 record:
 | Printed at start | `v4l2h264dec0: 1 initial frames were not dequeued: bug in decoder`; the session went on |
 | Decoder alone | In a separate measurement without a phone, `v4l2h264dec` gave out each of three pictures before the next was pushed |
 | Processor use | Without a phone, against the fake phone at 800 by 480 with a still picture: 30 percent of one core with the default pipeline, 17 percent with `v4l2h264dec` |
+
+TC-912 record: the test passed on a Raspberry Pi 4B with GStreamer 1.26.2.
 
 ### First run with services
 

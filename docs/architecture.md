@@ -42,8 +42,8 @@ Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol
 | M2 Session | Framing, version, Transport Layer Security (TLS), service discovery, lifecycle, fake peer, runner | Authenticated session with a real phone; recovers after unplug |
 | M3 First demo | Video, touch, GStreamer adapter, example application | Projection usable by touch on x86_64 |
 | M4 Audio | Playback, microphone, focus | Navigation prompt lowers media volume; voice command works |
-| M5 Raspberry Pi 4B | Hardware video decode, audio adapters, Yocto layer | M3 and M4 scenarios pass; I-07; T-07 |
-| M6 Extended | Wireless, keys, sensors, Bluetooth | F-13 to F-16 |
+| M5 Raspberry Pi 4B | Hardware video decode, replaceable video and audio pipelines | M3 and M4 scenarios pass; T-07 |
+| M6 Extended | Wireless, keys, sensors, Bluetooth, Yocto layer | F-13 to F-16; I-07 |
 | M7 Hardening | Performance, soak, security review | T-01 to T-06 measured and reported |
 
 Credentials are the main risk, so M0 tests them first. If a phone later rejects them, only the transport and AOA parts stay usable with a real phone.
