@@ -360,9 +360,10 @@ impl Engine {
 
     /// Sets the value of a vehicle sensor, and tells the phone if it
     /// subscribed and the value changed, or is a position, which is sent each
-    /// time. The value is kept for a later subscription and cannot be
-    /// withdrawn. A new engine has no values, so set them on every engine,
-    /// also after a reconnection. May allocate; never blocks.
+    /// time. The value is kept for a later subscription until
+    /// [`clear_sensor`](Self::clear_sensor) forgets it. A new engine has no
+    /// values, so set them on every engine, also after a reconnection. May
+    /// allocate; never blocks.
     ///
     /// # Errors
     ///
@@ -398,6 +399,18 @@ impl Engine {
             self.close(reason);
             SendError::Closed
         })
+    }
+
+    /// Forgets the value of the vehicle sensor `kind`, such as a position
+    /// after the satellite fix is lost, so that a later subscription does not
+    /// get it. Does nothing if no value is kept for `kind`. Never blocks.
+    ///
+    /// The phone is not told: no message that takes back a sent value is known
+    /// (`sensor.proto` of LIVI at `85a9bd2` lists none for it; unverified).
+    ///
+    /// Satisfies: F-15, DS-10
+    pub fn clear_sensor(&mut self, kind: SensorKind) {
+        self.services.controls.vehicle_values.remove(&(kind as i32));
     }
 
     /// Sends the value of the vehicle sensor `kind`, if the caller has set one.

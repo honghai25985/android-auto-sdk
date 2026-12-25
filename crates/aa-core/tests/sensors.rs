@@ -188,3 +188,23 @@ fn positions_are_checked_repeated_and_not_printed() {
     );
     assert_eq!(second.set_sensor(place), Err(SendError::SensorNotOffered));
 }
+
+/// A withdrawn value is not sent to a later subscription, and setting it again
+/// is news.
+///
+/// Test case: TC-288
+/// Verifies: F-15
+#[test]
+fn a_withdrawn_value_is_forgotten() {
+    let mut engine = running(Limits::default(), service());
+    let speed = SensorValue::Speed { mm_per_s: 1000 };
+    engine.set_sensor(speed).expect("offered");
+    engine.clear_sensor(SensorKind::Speed);
+    engine.receive(&request(3), now());
+    assert_eq!(sent(&mut engine), [frame(SENSORS, 0x8002, &[0x08, 0x00])]);
+
+    engine.set_sensor(speed).expect("offered");
+    engine.clear_sensor(SensorKind::Speed);
+    engine.set_sensor(speed).expect("offered");
+    assert_eq!(sent(&mut engine).len(), 2);
+}

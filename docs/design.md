@@ -294,6 +294,7 @@ classDiagram
         +set_night_mode(night)
         +set_driving_restricted(restricted)
         +set_sensor(value)
+        +clear_sensor(kind)
         +set_video_focus(projected)
     }
     class Tls {
@@ -369,7 +370,7 @@ Rules:
 - The caller gets one stop for each start. A repeated start and a stray stop are not reported. The end of the session also ends the stream, without a stop event.
 - A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has **1 to 10 pointers**, a valid index and positions inside the touchscreen.
 - The head unit’s keys and knob must be listed with the touchscreen, as key codes. A key or turn must be refused unless its code is listed. Each is sent in an input report of its own, with the same time as a touch.
-- A sensor service must offer driving status, night mode and the vehicle sensors that the caller lists: location, speed, odometer, fuel, parking brake and gear. A value of a sensor that is not listed, and a position or fuel level out of range, must be refused. The last value of each is kept, sent when the phone subscribes and then on each change; a position is sent each time it is set. The requested update rate is not used.
+- A sensor service must offer driving status, night mode and the vehicle sensors that the caller lists: location, speed, odometer, fuel, parking brake and gear. A value of a sensor that is not listed, and a position or fuel level out of range, must be refused. The last value of each is kept, sent when the phone subscribes and then on each change; a position is sent each time it is set. The caller must be able to withdraw a value, so that a later subscription does not get it. The requested update rate is not used.
 - Driving status is unrestricted until the caller restricts it. A caller that knows the vehicle state must set it in every new session, or the phone allows everything while the vehicle moves.
 - A focus request must be answered at once, and the caller must learn of each audio focus request.
 - The caller gets the start, the timed data and the stop of each audio stream.
