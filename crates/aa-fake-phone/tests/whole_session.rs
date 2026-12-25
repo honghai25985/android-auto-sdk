@@ -2,7 +2,8 @@
 //! fake phone, from the version request to the goodbye.
 //!
 //! Responsibilities: discovery, a channel, messages both ways, ping, goodbye,
-//! a silent phone, video and touch, and what the phone refuses.
+//! a silent phone, video and touch, the alert after a TLS failure, and what the
+//! phone refuses.
 //!
 //! Does not own: the session start on its own (see `session.rs`), a transport
 //! or a real phone.
@@ -245,4 +246,43 @@ fn video_and_touch_cross_a_whole_session() {
         .expect("touch");
     pump(&mut engine, &mut phone, start);
     assert!(matches!(phone.received().as_slice(), [(3, 0x8001, _)]));
+}
+
+/// A TLS failure after authentication keeps the frames that wait and adds the
+/// alert, and the phone can read both, in that order.
+///
+/// Test case: TC-286
+/// Verifies: F-05, F-07
+#[test]
+fn alert_follows_the_frames_that_wait() {
+    let start = Instant::now();
+    let (mut engine, mut phone) = pair(Script::Normal, start);
+    pump(&mut engine, &mut phone, start);
+    phone.open_channel(3).expect("open");
+    pump(&mut engine, &mut phone, start);
+    phone.received();
+
+    engine.send_message(3, 0x8001, b"queued").expect("send");
+    phone.send(3, 0x8001, b"spoiled").expect("send");
+    let mut spoiled = phone.poll_transmit().expect("a frame");
+    *spoiled.last_mut().expect("not empty") ^= 1;
+    engine.receive(&spoiled, start);
+    let events: Vec<Event> = std::iter::from_fn(|| engine.poll_event()).collect();
+    assert!(
+        matches!(events.last(), Some(Event::Closed(CloseReason::Tls(_)))),
+        "{events:?}"
+    );
+
+    let message = engine.poll_transmit().expect("the queued message");
+    phone.receive(&message).expect("readable");
+    assert_eq!(phone.received(), [(3, 0x8001, b"queued".to_vec())]);
+    let alert = engine.poll_transmit().expect("the alert");
+    let refused = phone.receive(&alert).map_err(|error| error.to_string());
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|reason| reason.contains("alert")),
+        "{refused:?}"
+    );
+    assert_eq!(engine.poll_transmit(), None);
 }
