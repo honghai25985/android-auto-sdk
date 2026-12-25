@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod session;
+mod sound;
 
 use std::env;
 use std::process::ExitCode;

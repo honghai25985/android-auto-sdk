@@ -62,7 +62,7 @@ The image does not hold the tools of the [release checks](verification.md#releas
    sudo apt update
    sudo apt install git build-essential gcc-aarch64-linux-gnu libc6-dev-arm64-cross rustup
    sudo apt install pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-x
+     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-x gstreamer1.0-alsa
    ```
 
 2. Clone the repository and enter it. Run the next commands in this directory.

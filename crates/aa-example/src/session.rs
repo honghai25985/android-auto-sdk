@@ -1,7 +1,7 @@
 //! The `run` command: projection sessions with a phone, over USB or TCP.
 //!
 //! Responsibilities: loading the credentials, connecting, showing the video,
-//! sending touches, printing what happens and stopping on a line of input or a
+//! playing the audio, sending touches, printing what happens and stopping on a line of input or a
 //! closed window.
 //!
 //! Does not own: the session and reconnection (see `aa-runtime`), TLS, the
@@ -28,9 +28,13 @@ use aa_core::{
     AudioStream, Engine, Event, FrameRate, HeadUnit, Limits, Resolution, Service, TlsError,
     VideoConfig,
 };
+#[cfg(feature = "gstreamer")]
+use aa_platform::{AudioError, AudioOutput};
 use aa_platform::{TouchSource, Transport, VideoError, VideoOutput};
 use aa_runtime::{Attempt, Host, Options, Report, run};
 use aa_tls::TlsClient;
+
+use crate::sound::Sound;
 
 /// Longest wait for a TCP connection. Project default.
 const TCP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -101,6 +105,8 @@ struct App {
     link: Link,
     /// The window, if the application was built to have one.
     screen: Option<Box<dyn Screen>>,
+    /// The speakers, if the application was built to have them and they work.
+    sound: Option<Sound>,
     /// Ends the program when true.
     stop: Arc<AtomicBool>,
     /// Whether the window lost the stream, so that the session has to end.
@@ -120,6 +126,7 @@ impl App {
             tls,
             link,
             screen,
+            sound: None,
             stop: Arc::new(AtomicBool::new(false)),
             behind: false,
             sessions_behind: 0,
@@ -148,6 +155,13 @@ impl App {
         match shown {
             Ok(()) => {}
             Err(error) => self.fail(&error),
+        }
+    }
+
+    /// Passes `event` to the speakers.
+    fn play(&mut self, event: &Event) {
+        if let Some(sound) = &mut self.sound {
+            sound.handle(event);
         }
     }
 
@@ -233,7 +247,6 @@ impl Host for App {
                 Service::sensors(SENSOR_CHANNEL),
                 Service::video(VIDEO_CHANNEL, video),
                 Service::touch(TOUCH_CHANNEL, width, height),
-                // A phone expects audio too, although there is no sound yet.
                 Service::audio(MEDIA_CHANNEL, AudioStream::Media),
                 Service::audio(SPEECH_CHANNEL, AudioStream::Speech),
                 Service::audio(SYSTEM_CHANNEL, AudioStream::System),
@@ -244,6 +257,9 @@ impl Host for App {
         self.video_since = None;
         if let Some(screen) = &mut self.screen {
             screen.reset_touch();
+        }
+        if let Some(sound) = &mut self.sound {
+            sound.reset();
         }
         Ok(Engine::new(Limits::default(), head_unit, tls, now))
     }
@@ -271,7 +287,7 @@ impl Host for App {
     }
 
     /// Prints events to standard output and failures to standard error, shows
-    /// or restarts the video of an event, and between sessions stops the
+    /// or restarts the video of an event, plays its audio, and between sessions stops the
     /// program if the window has ended.
     fn report(&mut self, report: Report<'_>) {
         // `drive` does not run between sessions.
@@ -279,12 +295,15 @@ impl Host for App {
             self.check_window();
         }
         match report {
-            // Video arrives many times a second, so it is not printed.
+            // Video and audio arrive many times a second, so they are not
+            // printed.
             Report::Event(event @ Event::VideoData { .. }) => self.show(event),
+            Report::Event(event @ Event::AudioData { .. }) => self.play(event),
             // `Event` prints no message bytes.
             Report::Event(event) => {
                 println!("{event:?}");
                 self.show(event);
+                self.play(event);
             }
             Report::ConnectFailed(reason) => eprintln!("cannot connect: {reason}"),
             Report::LinkLost(error) => eprintln!("link lost: {error}"),
@@ -310,6 +329,9 @@ pub(crate) fn run_command(settings: &Settings) -> Result<(), String> {
     let tls = TlsClient::new(&certificate, &key).map_err(|error| error.to_string())?;
     let screen = open_screen(settings.sink.as_deref())?;
     let mut app = App::new(tls, settings.link, screen);
+    if app.screen.is_some() {
+        app.sound = open_sound();
+    }
     let stop = Arc::clone(&app.stop);
     stop_on_input(Arc::clone(&stop));
     println!("press Enter to stop");
@@ -342,6 +364,35 @@ fn open_screen(sink: Option<&str>) -> Result<Option<Box<dyn Screen>>, String> {
         None => Ok(None),
         Some(_) => Err("this build has no window; build with --features gstreamer".to_owned()),
     }
+}
+
+/// Opens the speakers, or says why there is no sound and returns `None`.
+#[cfg(feature = "gstreamer")]
+fn open_sound() -> Option<Sound> {
+    let open = |stream: AudioStream| {
+        aa_adapter_gstreamer::GstAudioOutput::new(
+            "autoaudiosink",
+            stream.sample_rate_hz(),
+            stream.channels(),
+        )
+        .map(|output| Box::new(output) as Box<dyn AudioOutput>)
+    };
+    let outputs = || -> Result<Sound, AudioError> {
+        Ok(Sound::new(
+            open(AudioStream::Media)?,
+            open(AudioStream::Speech)?,
+            open(AudioStream::System)?,
+        ))
+    };
+    outputs()
+        .map_err(|error| eprintln!("no sound: {error}"))
+        .ok()
+}
+
+/// Returns no speakers: this build has no window either.
+#[cfg(not(feature = "gstreamer"))]
+fn open_sound() -> Option<Sound> {
+    None
 }
 
 /// Returns the content of `path`.

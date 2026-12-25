@@ -3,8 +3,8 @@
 //! Responsibilities: their descriptors and channel messages, and the audio and
 //! navigation focus answers on the control channel.
 //!
-//! Does not own: playing or recording (audio is taken and dropped, and nothing
-//! is recorded), opening channels or encryption (see the engine).
+//! Does not own: playing (the caller gets the audio) or recording (nothing is
+//! recorded yet), opening channels or encryption (see the engine).
 //!
 //! Dependencies: the engine, its `services` submodule, the message bodies and
 //! the service settings.
@@ -20,13 +20,13 @@
 use prost::Message as _;
 
 use super::services::{
-    ACK, CODEC_CONFIG, CONFIG, CONFIG_READY, DATA, MAX_UNACKED, SETUP, START, STOP, decode,
+    CODEC_CONFIG, CONFIG, CONFIG_READY, DATA, MAX_UNACKED, SETUP, START, STOP, decode,
 };
-use super::{CloseReason, Engine};
+use super::{AudioFocus, CloseReason, Engine, Event};
 use crate::AudioStream;
 use crate::messages::{
-    AudioFocusNotification, AudioFocusRequest, AudioFormat, MediaAck, MediaConfig, MediaSetup,
-    MediaSink, MediaSource, MediaStart, MicrophoneRequest, MicrophoneResponse, NavigationFocus,
+    AudioFocusNotification, AudioFocusRequest, AudioFormat, MediaConfig, MediaSetup, MediaSink,
+    MediaSource, MediaStart, MicrophoneRequest, MicrophoneResponse, NavigationFocus,
 };
 
 /// The phone asks to open or close the microphone.
@@ -45,10 +45,8 @@ const STREAM_SPEECH: i32 = 1;
 const STREAM_SYSTEM: i32 = 2;
 /// Stream type of music and other media.
 const STREAM_MEDIA: i32 = 3;
-/// Samples a second of media.
-const MEDIA_RATE_HZ: u32 = 48_000;
-/// Samples a second of speech, system sounds and the microphone.
-const VOICE_RATE_HZ: u32 = 16_000;
+/// Samples a second of the microphone.
+const MICROPHONE_RATE_HZ: u32 = 16_000;
 /// Bits of one sample, of every stream.
 const SAMPLE_BITS: u32 = 16;
 /// Phones from this major protocol version on send audio without waiting for
@@ -79,15 +77,15 @@ const NAVIGATION_PROJECTED: u32 = 2;
 ///
 /// Satisfies: F-06, DS-10
 pub(super) fn audio_sink(stream: AudioStream) -> MediaSink {
-    let (stream_type, rate, channels) = match stream {
-        AudioStream::Media => (STREAM_MEDIA, MEDIA_RATE_HZ, 2),
-        AudioStream::Speech => (STREAM_SPEECH, VOICE_RATE_HZ, 1),
-        AudioStream::System => (STREAM_SYSTEM, VOICE_RATE_HZ, 1),
+    let stream_type = match stream {
+        AudioStream::Media => STREAM_MEDIA,
+        AudioStream::Speech => STREAM_SPEECH,
+        AudioStream::System => STREAM_SYSTEM,
     };
     MediaSink {
         codec: Some(CODEC_PCM),
         stream_type: Some(stream_type),
-        audio: vec![format(rate, channels)],
+        audio: vec![format(stream.sample_rate_hz(), stream.channels())],
         video: Vec::new(),
     }
 }
@@ -98,7 +96,7 @@ pub(super) fn audio_sink(stream: AudioStream) -> MediaSink {
 pub(super) fn microphone() -> MediaSource {
     MediaSource {
         codec: Some(CODEC_PCM),
-        audio: Some(format(VOICE_RATE_HZ, 1)),
+        audio: Some(format(MICROPHONE_RATE_HZ, 1)),
     }
 }
 
@@ -112,41 +110,41 @@ fn format(rate: u32, channels: u32) -> AudioFormat {
 }
 
 impl Engine {
-    /// Handles a message of an audio output on `channel`. The audio is
-    /// dropped.
+    /// Handles a message of the audio output of `stream` on `channel`.
     ///
     /// # Errors
     ///
     /// The reason to close the session.
     ///
-    /// Satisfies: F-06, Q-01, Q-02, DS-10
+    /// Satisfies: F-11, Q-01, Q-02, DS-10
     pub(super) fn on_audio(
         &mut self,
         channel: u8,
+        stream: AudioStream,
         id: u16,
-        body: &[u8],
+        body: Vec<u8>,
     ) -> Result<(), CloseReason> {
         match id {
-            SETUP => return self.accept_audio(channel, body),
+            SETUP => return self.accept_audio(channel, &body),
             START => {
-                let start: MediaStart = decode(id, body)?;
-                self.services.streams.insert(channel, start.session_id);
+                let start: MediaStart = decode(id, &body)?;
+                let streams = &mut self.services.streams;
+                if streams.insert(channel, start.session_id).is_none() {
+                    self.report(Event::AudioStarted { channel, stream });
+                }
             }
-            STOP => {
-                self.services.streams.remove(&channel);
+            STOP if self.services.streams.remove(&channel).is_some() => {
+                self.report(Event::AudioStopped { channel, stream });
             }
-            // shortcut(#40): the audio is dropped until playback exists.
             DATA | CODEC_CONFIG => {
-                let Some(&session_id) = self.services.streams.get(&channel) else {
-                    self.ignore(channel, id, body.len());
-                    return Ok(());
-                };
-                if self.services.phone_major < FIRST_ACKLESS_AUDIO_MAJOR {
-                    let ack = MediaAck {
-                        session_id,
-                        count: Some(1),
-                    };
-                    self.send_service(channel, ACK, &ack.encode_to_vec())?;
+                let media = self.take_media(channel, id, body, FIRST_ACKLESS_AUDIO_MAJOR)?;
+                if let Some((timestamp_us, data)) = media {
+                    self.report(Event::AudioData {
+                        channel,
+                        stream,
+                        timestamp_us,
+                        data,
+                    });
                 }
             }
             _ => self.ignore(channel, id, body.len()),
@@ -211,16 +209,19 @@ impl Engine {
     ///
     /// The reason to close the session.
     ///
-    /// Satisfies: F-06, DS-10
+    /// Satisfies: F-06, F-11, DS-10
     pub(super) fn on_audio_focus(&mut self, id: u16, body: &[u8]) -> Result<(), CloseReason> {
         let request: AudioFocusRequest = decode(id, body)?;
-        let state = match request.request_type {
-            REQUEST_GAIN => FOCUS_GAIN,
-            REQUEST_TRANSIENT | REQUEST_DUCKING => FOCUS_GAIN_TRANSIENT,
-            _ => FOCUS_LOSS,
+        let (state, focus) = match request.request_type {
+            REQUEST_GAIN => (FOCUS_GAIN, AudioFocus::Gain),
+            REQUEST_TRANSIENT => (FOCUS_GAIN_TRANSIENT, AudioFocus::Transient),
+            REQUEST_DUCKING => (FOCUS_GAIN_TRANSIENT, AudioFocus::MayDuck),
+            _ => (FOCUS_LOSS, AudioFocus::Released),
         };
         let notification = AudioFocusNotification { focus_state: state };
-        self.send_encrypted(AUDIO_FOCUS_NOTIFICATION, &notification.encode_to_vec())
+        self.send_encrypted(AUDIO_FOCUS_NOTIFICATION, &notification.encode_to_vec())?;
+        self.report(Event::AudioFocusChanged { focus });
+        Ok(())
     }
 
     /// Gives the navigation focus to the phone.

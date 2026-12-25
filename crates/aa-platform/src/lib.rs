@@ -1,8 +1,8 @@
 //! `aa-platform`: the interfaces that platform adapters implement.
 //!
 //! Responsibilities: the byte transport traits and their error, implemented by
-//! `aa-adapter-tcp` and `aa-adapter-usb`, and the video output and touch
-//! source traits, implemented by `aa-adapter-gstreamer`.
+//! `aa-adapter-tcp` and `aa-adapter-usb`, and the video output, audio output
+//! and touch source traits, implemented by `aa-adapter-gstreamer`.
 //!
 //! Does not own: any I/O, protocol parsing or reconnection policy.
 //!
@@ -103,6 +103,80 @@ impl fmt::Display for VideoError {
 }
 
 impl std::error::Error for VideoError {}
+
+/// Why an [`AudioOutput`] cannot play, as text.
+///
+/// `Send` and `Sync`; holds no audio.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::AudioError;
+///
+/// let error = AudioError("no device".to_owned());
+/// assert_eq!(error.to_string(), "the audio output failed: no device");
+/// ```
+///
+/// Satisfies: F-11
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioError(pub String);
+
+impl fmt::Display for AudioError {
+    /// Writes the reason.
+    ///
+    /// # Errors
+    ///
+    /// Those of the formatter.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the audio output failed: {}", self.0)
+    }
+}
+
+impl std::error::Error for AudioError {}
+
+/// Plays one stream of uncompressed audio, signed 16-bit little-endian, in a
+/// format chosen when it is made.
+///
+/// No method blocks on the sound. Calls need `&mut self`; `Send` and `Sync`
+/// are not required.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{AudioError, AudioOutput};
+///
+/// /// Counts the bytes it is given.
+/// struct Counter(usize);
+///
+/// impl AudioOutput for Counter {
+///     fn push(&mut self, samples: &[u8]) -> Result<(), AudioError> {
+///         self.0 += samples.len();
+///         Ok(())
+///     }
+///
+///     fn set_volume(&mut self, _: f64) {}
+/// }
+///
+/// let mut output = Counter(0);
+/// output.push(&[0, 0])?;
+/// assert_eq!(output.0, 2);
+/// # Ok::<(), AudioError>(())
+/// ```
+///
+/// Satisfies: F-11
+pub trait AudioOutput {
+    /// Takes a copy of `samples` to play after what waits. An output that is
+    /// too far behind drops them.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError`] if the output cannot play any more.
+    fn push(&mut self, samples: &[u8]) -> Result<(), AudioError>;
+
+    /// Sets how loud the samples are played, from 0 (silent) to 1 (as they
+    /// are).
+    fn set_volume(&mut self, volume: f64);
+}
 
 /// Shows encoded video, H.264 with start codes.
 ///

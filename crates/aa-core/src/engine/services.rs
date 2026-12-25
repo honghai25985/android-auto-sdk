@@ -41,7 +41,7 @@ pub(super) const STOP: u16 = 0x8002;
 /// Answer to [`SETUP`].
 pub(super) const CONFIG: u16 = 0x8003;
 /// Acknowledgement of media data.
-pub(super) const ACK: u16 = 0x8004;
+const ACK: u16 = 0x8004;
 /// Request of the phone for video focus.
 const FOCUS_REQUEST: u16 = 0x8007;
 /// Who has video focus.
@@ -135,6 +135,9 @@ fn malformed(id: u16) -> CloseReason {
     CloseReason::Protocol(CoreError::MalformedMessage { id })
 }
 
+/// The timestamp, if it has one, and the bytes of a data message.
+pub(super) type Media = (Option<u64>, Vec<u8>);
+
 impl Engine {
     /// Handles a message for the service of the open `channel`.
     ///
@@ -151,7 +154,7 @@ impl Engine {
             Some(ServiceKind::Video(_)) => self.on_video(channel, id, body),
             Some(ServiceKind::Touch(_)) => self.on_input(channel, id, body.len()),
             Some(ServiceKind::Sensors) => self.on_sensor(channel, id, &body),
-            Some(ServiceKind::Audio(_)) => self.on_audio(channel, id, &body),
+            Some(ServiceKind::Audio(stream)) => self.on_audio(channel, stream, id, body),
             Some(ServiceKind::Microphone) => self.on_microphone(channel, id, &body),
             Some(ServiceKind::Opaque) | None => {
                 self.report(Event::Message { channel, id, body });
@@ -227,16 +230,42 @@ impl Engine {
         self.send_focus(channel)
     }
 
-    /// Passes media data to the caller and acknowledges it if the phone waits
-    /// for that.
+    /// Passes video data to the caller.
     ///
     /// # Errors
     ///
     /// The reason to close the session.
-    fn on_media(&mut self, channel: u8, id: u16, mut data: Vec<u8>) -> Result<(), CloseReason> {
+    fn on_media(&mut self, channel: u8, id: u16, data: Vec<u8>) -> Result<(), CloseReason> {
+        if let Some((timestamp_us, data)) =
+            self.take_media(channel, id, data, FIRST_ACKLESS_MAJOR)?
+        {
+            self.report(Event::VideoData {
+                channel,
+                timestamp_us,
+                data,
+            });
+        }
+        Ok(())
+    }
+
+    /// Returns the timestamp and the media of a data message of a running
+    /// stream, and acknowledges it to a phone below protocol major
+    /// `first_ackless`. Returns `None`, and reports the message as ignored, if
+    /// no stream runs on `channel`.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    pub(super) fn take_media(
+        &mut self,
+        channel: u8,
+        id: u16,
+        mut data: Vec<u8>,
+        first_ackless: u16,
+    ) -> Result<Option<Media>, CloseReason> {
         let Some(&session_id) = self.services.streams.get(&channel) else {
             self.ignore(channel, id, data.len());
-            return Ok(());
+            return Ok(None);
         };
         let timestamp_us = if id == DATA {
             let timestamp = data
@@ -248,19 +277,14 @@ impl Engine {
         } else {
             None
         };
-        if self.services.phone_major < FIRST_ACKLESS_MAJOR {
+        if self.services.phone_major < first_ackless {
             let ack = MediaAck {
                 session_id,
                 count: Some(1),
             };
             self.send_service(channel, ACK, &ack.encode_to_vec())?;
         }
-        self.report(Event::VideoData {
-            channel,
-            timestamp_us,
-            data,
-        });
-        Ok(())
+        Ok(Some((timestamp_us, data)))
     }
 
     /// Tells the phone that its screen is shown.
