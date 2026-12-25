@@ -14,7 +14,6 @@ How the current code implements the [architecture](architecture.md): source file
 - [GStreamer adapter](#gstreamer-adapter)
 - [USB adapter](#usb-adapter)
 - [TCP adapter and TLS](#tcp-adapter-and-tls)
-- [Traceability tool](#traceability-tool)
 - [Related documents](#related-documents)
 
 ## Prerequisites
@@ -57,8 +56,6 @@ Each crate is a few source files. The table says what each one does. It leaves o
 | | [`sound.rs`](../crates/aa-example/src/sound.rs) | Three speaker streams; lowers media while the phone speaks |
 | `aa-fake-phone` | [`lib.rs`](../crates/aa-fake-phone/src/lib.rs), [`projection.rs`](../crates/aa-fake-phone/src/projection.rs) | Scripted phone for tests |
 | | [`verifier.rs`](../crates/aa-fake-phone/src/verifier.rs), [`main.rs`](../crates/aa-fake-phone/src/main.rs) | Checks the head unit certificate; command line |
-| `xtask` | [`comments.rs`](../crates/xtask/src/comments.rs), [`main.rs`](../crates/xtask/src/main.rs) | Comment scanning; command line |
-| | [`docs.rs`](../crates/xtask/src/docs.rs), [`scan.rs`](../crates/xtask/src/scan.rs), [`matrix.rs`](../crates/xtask/src/matrix.rs) | Traceability matrix |
 
 ## Platform interfaces
 
@@ -543,22 +540,6 @@ classDiagram
 ```
 
 The connection does not verify the certificate of the phone. See [DS-07 Credentials](architecture.md#ds-07-credentials).
-
-## Traceability tool
-
-`cargo xtask trace` reads the documents and the tags in the code, and writes the matrix.
-
-```mermaid
-flowchart LR
-    Req["requirements.md: IDs"] --> Xtask[cargo xtask trace]
-    Arch["architecture.md: DS-nn and Covers"] --> Xtask
-    Code["Code: Satisfies"] --> Xtask
-    Tests["Tests: Test case and Verifies"] --> Xtask
-    Ver["verification.md: manual tests, evidence, milestones"] --> Xtask
-    Xtask --> Matrix[traceability.md]
-```
-
-`docs.rs` reads the documents, `scan.rs` reads the tags and `matrix.rs` builds the matrix.
 
 ## Related documents
 

@@ -8,7 +8,7 @@
 //! Dependencies: `std` only.
 //!
 //! Constraints: only the table and heading shapes described in
-//! `docs/architecture.md` (DS-06) are understood, not general Markdown. HTML
+//! `docs/process.md` (DS-06) are understood, not general Markdown. HTML
 //! comments and fenced code blocks are ignored.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,8 +21,10 @@ use crate::scan::{is_digits, is_test_case_id, split_ids};
 
 /// Requirement definitions, relative to the repository root.
 const REQUIREMENTS: &str = "docs/requirements.md";
-/// Design sections, relative to the repository root.
+/// Design sections of the software, relative to the repository root.
 const ARCHITECTURE: &str = "docs/architecture.md";
+/// Design sections of the process, relative to the repository root.
+const PROCESS: &str = "docs/process.md";
 /// Evidence, manual tests and milestones, relative to the repository root.
 const VERIFICATION: &str = "docs/verification.md";
 /// First letters of requirement IDs, as listed in DS-06.
@@ -42,6 +44,8 @@ pub(crate) struct Requirement {
 
 /// One `DS-nn` section.
 pub(crate) struct Design {
+    /// Document of the section, relative to the repository root.
+    pub(crate) file: &'static str,
     /// GitHub anchor of the heading.
     pub(crate) anchor: String,
     /// Requirement IDs on the `Covers:` line.
@@ -78,14 +82,16 @@ pub(crate) struct Docs {
 }
 
 impl Docs {
-    /// Reads and checks the three documents under `root`.
+    /// Reads and checks the four documents under `root`.
     ///
     /// Fails if one cannot be read or breaks a rule of its `read_` method.
     pub(crate) fn load(root: &Path) -> Result<Self, TraceError> {
         let mut docs = Self::default();
         // Requirements first: the other documents refer to them.
         docs.read_requirements(&read(root, REQUIREMENTS)?)?;
-        docs.read_architecture(&read(root, ARCHITECTURE)?)?;
+        for file in [ARCHITECTURE, PROCESS] {
+            docs.read_designs(file, &read(root, file)?)?;
+        }
         docs.read_verification(&read(root, VERIFICATION)?)?;
         Ok(docs)
     }
@@ -139,8 +145,11 @@ impl Docs {
     ///
     /// Fails on a `DS-` heading of another level or form, a duplicate ID, or a
     /// missing or invalid `Covers:` line.
-    fn read_architecture(&mut self, text: &str) -> Result<(), TraceError> {
-        let file = Path::new(ARCHITECTURE);
+    ///
+    /// `name` is the path of the document, relative to the repository root. It is
+    /// kept in each [`Design`] and named in errors.
+    fn read_designs(&mut self, name: &'static str, text: &str) -> Result<(), TraceError> {
+        let file = Path::new(name);
         let mut lines = visible_lines(text).into_iter().peekable();
         while let Some((line, heading)) = lines.next() {
             let title = heading.trim_start_matches('#');
@@ -155,7 +164,7 @@ impl Docs {
                 return Err(TraceError::at(file, line, message));
             }
             let next = lines.find(|(_, l)| !l.trim().is_empty());
-            let covers = self.read_covers(next.as_ref(), line)?;
+            let covers = self.read_covers(file, next.as_ref(), line)?;
             if let Some((number, _)) = lines.peek().filter(|l| wraps(next.as_ref(), l)) {
                 return Err(TraceError::at(
                     file,
@@ -164,6 +173,7 @@ impl Docs {
                 ));
             }
             let design = Design {
+                file: name,
                 anchor: anchor(title),
                 covers,
             };
@@ -179,10 +189,10 @@ impl Docs {
     /// Fails if it is not a `Covers:` list of known requirements.
     fn read_covers(
         &self,
+        file: &Path,
         next: Option<&(usize, String)>,
         heading: usize,
     ) -> Result<Vec<String>, TraceError> {
-        let file = Path::new(ARCHITECTURE);
         let Some((line, list)) = next.and_then(|(n, l)| Some((*n, l.strip_prefix("Covers:")?)))
         else {
             return Err(TraceError::at(file, heading, "no `Covers:` line"));

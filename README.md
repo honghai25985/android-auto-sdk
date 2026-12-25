@@ -63,6 +63,7 @@ Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Design](docs/design.md): modules, types and call sequences of the code.
+- [Process](docs/process.md): quality gates and traceability.
 - [Verification](docs/verification.md)
 - [Running the example application](docs/running.md): the `run` command and the fake phone
 - [USB setup](docs/usb-setup.md): USB access rights and the accessory mode check on Linux

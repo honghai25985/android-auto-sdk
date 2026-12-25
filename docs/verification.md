@@ -53,7 +53,7 @@ Exit status 0 means that all gates pass. The script stops at the first failure. 
 3. Lints (static checks), including missing documentation. Gates 3 to 5 include every cargo feature.
 4. The documentation build, without warnings.
 5. All tests of the workspace.
-6. `docs/traceability.md` matches its sources. The sources follow the rules in [DS-06](architecture.md#ds-06-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
+6. `docs/traceability.md` matches its sources. The sources follow the rules in [DS-06](process.md#ds-06-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
 7. The normal dependencies of `aa-core` are `prost` and what it needs, and the check of this passes its own test (I-04).
 8. The workspace cross-compiles for ARM64 (I-03).
 9. `Cargo.lock` and `fuzz/Cargo.lock` match their manifests, and the workspace builds with every feature and Rust 1.94 without network access after the dependencies are downloaded (I-06). The lock files are checked before any other cargo command.

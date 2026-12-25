@@ -9,9 +9,9 @@ This document lists what the Android Auto receiver SDK must do. A receiver (head
 - [Functional requirements](#functional-requirements)
 - [Interface and build requirements](#interface-and-build-requirements)
 - [Quality requirements](#quality-requirements)
+- [Performance and robustness targets](#performance-and-robustness-targets)
 - [Documentation requirements](#documentation-requirements)
 - [Traceability requirements](#traceability-requirements)
-- [Performance and robustness targets](#performance-and-robustness-targets)
 - [Need to Confirm](#need-to-confirm)
 - [Related documents](#related-documents)
 
@@ -74,6 +74,20 @@ These rules apply to all code that handles data or resources. Q-01 and Q-03 appl
 | <a id="q-04"></a>Q-04 | Logs must contain no keys, audio, video or personal data. | M2 |
 | <a id="q-05"></a>Q-05 | Every dependency must be listed with its license. | M1 |
 
+## Performance and robustness targets
+
+These targets are goals. They are measured and reported in milestone M7 (T-07 in M5). They do not block a milestone.
+
+| ID | Requirement | Milestone |
+|---|---|---|
+| <a id="t-01"></a>T-01 | The SDK should reach 1080p at 60 frames per second if the hardware allows it. | M7 |
+| <a id="t-02"></a>T-02 | Touch-to-display delay should be at most 150 ms. | M7 |
+| <a id="t-03"></a>T-03 | Audio/video synchronization error should be at most 50 ms. | M7 |
+| <a id="t-04"></a>T-04 | Reconnection should complete within 5 s after the transport is available. | M7 |
+| <a id="t-05"></a>T-05 | The SDK should run continuously for 24 h. | M7 |
+| <a id="t-06"></a>T-06 | The SDK should pass 1,000 connect and disconnect cycles. | M7 |
+| <a id="t-07"></a>T-07 | Supporting each target should need no source change in the protocol core. | M5 |
+
 ## Documentation requirements
 
 Rustdoc is the documentation tool of Rust. D-01 to D-03 and D-05 apply from the first commit. D-04 grows with each milestone.
@@ -88,7 +102,7 @@ Rustdoc is the documentation tool of Rust. D-01 to D-03 and D-05 apply from the 
 
 ## Traceability requirements
 
-Traceability links each requirement to its design, code and tests. See [DS-06](architecture.md#ds-06-traceability). R-03 applies from M1 onward to every later milestone.
+Traceability links each requirement to its design, code and tests. See [DS-06](process.md#ds-06-traceability). R-03 applies from M1 onward to every later milestone.
 
 | ID | Requirement | Milestone |
 |---|---|---|
@@ -96,20 +110,6 @@ Traceability links each requirement to its design, code and tests. See [DS-06](a
 | <a id="r-02"></a>R-02 | Design, code and tests must contain no unknown ID. | M1 |
 | <a id="r-03"></a>R-03 | Every requirement of a finished milestone must have design, code, and a test or recorded evidence. | M1 |
 | <a id="r-04"></a>R-04 | Every requirement ID and test case ID in the traceability matrix must be a link to its definition. | M1 |
-
-## Performance and robustness targets
-
-These targets are goals. They are measured and reported in milestone M7 (T-07 in M5). They do not block a milestone.
-
-| ID | Requirement | Milestone |
-|---|---|---|
-| <a id="t-01"></a>T-01 | The SDK should reach 1080p at 60 frames per second if the hardware allows it. | M7 |
-| <a id="t-02"></a>T-02 | Touch-to-display delay should be at most 150 ms. | M7 |
-| <a id="t-03"></a>T-03 | Audio/video synchronization error should be at most 50 ms. | M7 |
-| <a id="t-04"></a>T-04 | Reconnection should complete within 5 s after the transport is available. | M7 |
-| <a id="t-05"></a>T-05 | The SDK should run continuously for 24 h. | M7 |
-| <a id="t-06"></a>T-06 | The SDK should pass 1,000 connect and disconnect cycles. | M7 |
-| <a id="t-07"></a>T-07 | Supporting each target should need no source change in the protocol core. | M5 |
 
 ## Need to Confirm
 

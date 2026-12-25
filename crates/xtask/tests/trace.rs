@@ -65,6 +65,7 @@ impl Tree {
         let tree = Tree(root);
         tree.write("docs/requirements.md", REQUIREMENTS);
         tree.write("docs/architecture.md", ARCHITECTURE);
+        tree.write("docs/process.md", "");
         tree.verification("", "", "none");
         tree.write("crates/demo/src/lib.rs", SOURCE);
         tree
@@ -192,6 +193,27 @@ fn ids_are_links() {
         "| <a id=\"tc-001\"></a>[TC-001](../crates/demo/tests/t.rs#L4) \
          | [F-01](requirements.md#f-01) | [`demo::t::works`](../crates/demo/tests/t.rs#L4) |"
     ));
+}
+
+/// A design section of the process document is linked there, and its ID cannot
+/// be used again in the architecture.
+///
+/// Test case: TC-265
+/// Verifies: R-02, R-04
+#[test]
+fn process_designs_are_linked() {
+    let tree = Tree::new("process");
+    tree.write("docs/process.md", "## DS-06 Traceability\n\nCovers: F-01\n");
+    assert!(
+        tree.row("F-01")
+            .contains("[DS-06](process.md#ds-06-traceability)")
+    );
+
+    tree.write("docs/process.md", "## DS-01 Again\n\nCovers: F-01\n");
+    assert!(tree.error().starts_with("docs/process.md:1: "));
+
+    tree.write("docs/process.md", "## DS-06 Traceability\n\nCovers: F-99\n");
+    assert!(tree.error().starts_with("docs/process.md:3: "));
 }
 
 /// Duplicate, missing and malformed test case IDs are rejected.

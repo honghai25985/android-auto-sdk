@@ -352,7 +352,11 @@ impl Row {
 /// Link to the definition of a requirement or design ID.
 fn id_link(docs: &Docs, id: &str) -> String {
     match docs.designs.get(id) {
-        Some(design) => format!("[{id}](architecture.md#{})", design.anchor),
+        // The matrix is in `docs/` too, so the link drops the directory.
+        Some(design) => {
+            let file = design.file.trim_start_matches("docs/");
+            format!("[{id}]({file}#{})", design.anchor)
+        }
         None => format!("[{id}](requirements.md#{})", id.to_ascii_lowercase()),
     }
 }
