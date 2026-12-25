@@ -193,7 +193,8 @@ pub(crate) struct SensorSource {
 /// One offered sensor.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct Sensor {
-    /// 10 for night mode, 13 for driving status.
+    /// Sensor type: a `SensorKind`, 10 for night mode or 13 for driving
+    /// status.
     #[prost(int32, required, tag = "1")]
     pub(crate) kind: i32,
 }
@@ -325,12 +326,96 @@ pub(crate) struct SensorRequest {
 /// New values of sensors.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct SensorBatch {
+    /// Positions.
+    #[prost(message, repeated, tag = "1")]
+    pub(crate) locations: Vec<CarLocation>,
+    /// Speeds.
+    #[prost(message, repeated, tag = "3")]
+    pub(crate) speeds: Vec<VehicleSpeed>,
+    /// Odometer readings.
+    #[prost(message, repeated, tag = "5")]
+    pub(crate) odometers: Vec<Odometer>,
+    /// Fuel levels.
+    #[prost(message, repeated, tag = "6")]
+    pub(crate) fuel_levels: Vec<FuelLevel>,
+    /// Parking brake states.
+    #[prost(message, repeated, tag = "7")]
+    pub(crate) parking_brakes: Vec<ParkingBrake>,
+    /// Selected gears.
+    #[prost(message, repeated, tag = "8")]
+    pub(crate) gears: Vec<CurrentGear>,
     /// Night mode.
     #[prost(message, repeated, tag = "10")]
     pub(crate) night_mode: Vec<NightMode>,
     /// Driving status.
     #[prost(message, repeated, tag = "13")]
     pub(crate) driving_status: Vec<DrivingStatus>,
+}
+
+/// A position.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct CarLocation {
+    /// Latitude in units of 10⁻⁷ degree.
+    #[prost(int32, required, tag = "2")]
+    pub(crate) latitude_e7: i32,
+    /// Longitude in units of 10⁻⁷ degree.
+    #[prost(int32, required, tag = "3")]
+    pub(crate) longitude_e7: i32,
+    /// Accuracy in millimetres.
+    #[prost(uint32, optional, tag = "4")]
+    pub(crate) accuracy_mm: Option<u32>,
+    /// Altitude in centimetres.
+    #[prost(int32, optional, tag = "5")]
+    pub(crate) altitude_cm: Option<i32>,
+    /// Speed in millimetres per second.
+    #[prost(int32, optional, tag = "6")]
+    pub(crate) speed_mm_per_s: Option<i32>,
+    /// Direction in units of 10⁻⁶ degree.
+    #[prost(int32, optional, tag = "7")]
+    pub(crate) bearing_e6: Option<i32>,
+}
+
+/// Speed of the vehicle.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct VehicleSpeed {
+    /// Millimetres per second.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) mm_per_s: i32,
+}
+
+/// Distance driven.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct Odometer {
+    /// Units of 100 metres.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) hectometres: i32,
+}
+
+/// What is left to drive on.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct FuelLevel {
+    /// Level in percent.
+    #[prost(int32, optional, tag = "1")]
+    pub(crate) level_percent: Option<i32>,
+    /// Range in kilometres.
+    #[prost(int32, optional, tag = "2")]
+    pub(crate) range_km: Option<i32>,
+}
+
+/// State of the parking brake.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct ParkingBrake {
+    /// True when engaged.
+    #[prost(bool, required, tag = "1")]
+    pub(crate) engaged: bool,
+}
+
+/// The selected gear.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct CurrentGear {
+    /// Number of the gear.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) gear: i32,
 }
 
 /// Whether it is night.

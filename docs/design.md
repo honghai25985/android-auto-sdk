@@ -163,6 +163,7 @@ Each crate is a few source files. The table says what each one does. It leaves o
 | | [`engine/audio.rs`](../crates/aa-core/src/engine/audio.rs) | Audio, microphone and focus |
 | | [`engine/controls.rs`](../crates/aa-core/src/engine/controls.rs) | Touch and sensors |
 | | [`config.rs`](../crates/aa-core/src/config.rs), [`limits.rs`](../crates/aa-core/src/limits.rs) | Head unit description and buffer limits |
+| | [`vehicle.rs`](../crates/aa-core/src/vehicle.rs) | Vehicle sensor kinds and values |
 | | [`liveness.rs`](../crates/aa-core/src/liveness.rs) | Deadlines and pings |
 | | [`tls.rs`](../crates/aa-core/src/tls.rs), [`error.rs`](../crates/aa-core/src/error.rs) | TLS interface and errors |
 | `aa-platform` | [`lib.rs`](../crates/aa-platform/src/lib.rs) | Platform traits and their error types |
@@ -174,6 +175,7 @@ Each crate is a few source files. The table says what each one does. It leaves o
 | `aa-adapter-tcp` | [`lib.rs`](../crates/aa-adapter-tcp/src/lib.rs) | Byte stream over a socket |
 | `aa-adapter-gstreamer` | [`display.rs`](../crates/aa-adapter-gstreamer/src/display.rs) | Video window and its events |
 | | [`tracker.rs`](../crates/aa-adapter-gstreamer/src/tracker.rs) | Pointer events to touch samples |
+| | [`keys.rs`](../crates/aa-adapter-gstreamer/src/keys.rs) | Window keys to head unit keys |
 | | [`audio.rs`](../crates/aa-adapter-gstreamer/src/audio.rs) | Speaker and microphone |
 | | [`part.rs`](../crates/aa-adapter-gstreamer/src/part.rs) | Builds the replaceable part of a pipeline |
 | `aa-example` | [`main.rs`](../crates/aa-example/src/main.rs) | Command line |
@@ -290,6 +292,7 @@ classDiagram
         +send_microphone(samples, now)
         +set_night_mode(night)
         +set_driving_restricted(restricted)
+        +set_sensor(value)
         +set_video_focus(projected)
     }
     class Tls {
@@ -364,6 +367,7 @@ Rules:
 - The caller gets one stop for each start. A repeated start and a stray stop are not reported. The end of the session also ends the stream, without a stop event.
 - A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has **1 to 10 pointers**, a valid index and positions inside the touchscreen.
 - The head unit’s keys and knob must be listed with the touchscreen, as key codes. A key or turn must be refused unless its code is listed. Each is sent in an input report of its own, with the same time as a touch.
+- A sensor service must offer driving status, night mode and the vehicle sensors that the caller lists: location, speed, odometer, fuel, parking brake and gear. A value of a sensor that is not listed, and a position or fuel level out of range, must be refused. The last value of each is kept, sent when the phone subscribes and then on each change; a position is sent each time it is set. The requested update rate is not used.
 - Driving status is unrestricted until the caller restricts it. A caller that knows the vehicle state must set it in every new session, or the phone allows everything while the vehicle moves.
 - A focus request must be answered at once, and the caller must learn of each audio focus request.
 - The caller gets the start, the timed data and the stop of each audio stream.
@@ -500,7 +504,7 @@ sequenceDiagram
 ```
 
 - Sensor type `10` is night mode, `13` is driving status (`0` unrestricted, `31` fully restricted).
-- A sensor request must be answered with the response and then the current value. Night mode and driving status must be sent again when the caller changes them.
+- A sensor request must be answered with the response and then the current value. A vehicle sensor with no value yet gets only the response; its value follows when the caller sets it. Every value must be sent again when the caller changes it.
 - A request for a sensor that is not offered must not be answered.
 - F-10 asks for these sensors if the protocol needs them. Existing head unit implementations offer them, so this project treats them as required.
 

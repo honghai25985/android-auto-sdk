@@ -1,7 +1,7 @@
 //! The touch and sensor services: what goes from the head unit to the phone.
 //!
 //! Responsibilities: their descriptors, their channel messages, touch, key and
-//! knob input, driving status and night mode.
+//! knob input, driving status, night mode and vehicle sensors.
 //!
 //! Does not own: opening channels, encryption or the session (see the engine),
 //! or reading input devices.
@@ -17,6 +17,7 @@
 //! aasdk at `046b3b3` (`aasdk_proto/DrivingStatusEnum.proto`).
 //! Based on LIVI by Lasse Heitgres (<https://github.com/f-io/LIVI>).
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use prost::Message as _;
@@ -24,11 +25,11 @@ use prost::Message as _;
 use super::services::decode;
 use super::{CloseReason, Engine, SendError, State as Step};
 use crate::messages::{
-    DrivingStatus, InputReport, InputSource, KeyEvent, KeyEvents, NightMode, Pointer,
-    RelativeEvent, RelativeEvents, Sensor, SensorBatch, SensorRequest, SensorSource,
-    StatusResponse, Touch, Touchscreen,
+    CarLocation, CurrentGear, DrivingStatus, FuelLevel, InputReport, InputSource, KeyEvent,
+    KeyEvents, NightMode, Odometer, ParkingBrake, Pointer, RelativeEvent, RelativeEvents, Sensor,
+    SensorBatch, SensorRequest, SensorSource, StatusResponse, Touch, Touchscreen, VehicleSpeed,
 };
-use crate::{Key, ServiceKind, TouchConfig};
+use crate::{Key, SensorKind, SensorValue, ServiceKind, TouchConfig};
 
 /// Input of the user (head unit to phone).
 const INPUT_REPORT: u16 = 0x8001;
@@ -113,6 +114,10 @@ pub(super) struct State {
     restricted: bool,
     /// Channel on which the phone subscribed to the driving status.
     driving_channel: Option<u8>,
+    /// Channel on which the phone subscribed to each vehicle sensor.
+    vehicle_channels: BTreeMap<i32, u8>,
+    /// Last value of each vehicle sensor, ready to send.
+    vehicle_values: BTreeMap<i32, SensorBatch>,
 }
 
 /// Returns the descriptor of a touchscreen of `config`.
@@ -127,12 +132,44 @@ pub(super) fn input_source(config: TouchConfig) -> InputSource {
 }
 
 /// Returns the descriptor of the sensor service.
-pub(super) fn sensor_source() -> SensorSource {
+pub(super) fn sensor_source(vehicle: &[SensorKind]) -> SensorSource {
+    let kinds = [DRIVING_STATUS, NIGHT_MODE]
+        .into_iter()
+        .chain(vehicle.iter().map(|&kind| kind as i32));
     SensorSource {
-        sensors: [DRIVING_STATUS, NIGHT_MODE]
-            .map(|kind| Sensor { kind })
-            .to_vec(),
+        sensors: kinds.map(|kind| Sensor { kind }).collect(),
     }
+}
+
+/// Returns the report of `value`.
+fn sensor_batch(value: SensorValue) -> SensorBatch {
+    let mut batch = SensorBatch::default();
+    match value {
+        SensorValue::Location(place) => batch.locations.push(CarLocation {
+            latitude_e7: place.latitude_e7,
+            longitude_e7: place.longitude_e7,
+            accuracy_mm: place.accuracy_mm,
+            altitude_cm: place.altitude_cm,
+            speed_mm_per_s: place.speed_mm_per_s,
+            bearing_e6: place.bearing_e6,
+        }),
+        SensorValue::Speed { mm_per_s } => batch.speeds.push(VehicleSpeed { mm_per_s }),
+        SensorValue::Odometer { hectometres } => {
+            batch.odometers.push(Odometer { hectometres });
+        }
+        SensorValue::Fuel {
+            level_percent,
+            range_km,
+        } => batch.fuel_levels.push(FuelLevel {
+            level_percent: level_percent.map(i32::from),
+            range_km: range_km.map(|km| i32::try_from(km).unwrap_or(i32::MAX)),
+        }),
+        SensorValue::ParkingBrake(engaged) => {
+            batch.parking_brakes.push(ParkingBrake { engaged });
+        }
+        SensorValue::Gear(gear) => batch.gears.push(CurrentGear { gear: gear as i32 }),
+    }
+    batch
 }
 
 /// Returns the report of a touch at `timestamp_us`, whose values are already
@@ -321,6 +358,61 @@ impl Engine {
         }
     }
 
+    /// Sets the value of a vehicle sensor, and tells the phone if it
+    /// subscribed and the value changed, or is a position, which is sent each
+    /// time. The value is kept for a later subscription and cannot be
+    /// withdrawn. A new engine has no values, so set them on every engine,
+    /// also after a reconnection. May allocate; never blocks.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::SensorNotOffered`] if no sensor service offers the sensor,
+    /// [`SendError::InvalidSensor`] for a value out of range, and [`SendError::Closed`] if the session ended or is ending, possibly
+    /// because of this message.
+    ///
+    /// Satisfies: F-15, Q-01, DS-10
+    pub fn set_sensor(&mut self, value: SensorValue) -> Result<(), SendError> {
+        if matches!(self.state, Step::Closing | Step::Closed) {
+            return Err(SendError::Closed);
+        }
+        let kind = value.kind();
+        let services = &self.head_unit.services;
+        if !services.iter().any(|s| self.offers(s.id, kind as i32)) {
+            return Err(SendError::SensorNotOffered);
+        }
+        if !value.is_valid() {
+            return Err(SendError::InvalidSensor);
+        }
+        let batch = sensor_batch(value);
+        let controls = &mut self.services.controls;
+        let unchanged = controls.vehicle_values.get(&(kind as i32)) == Some(&batch);
+        // A position that stays is still news: the vehicle has not moved.
+        if unchanged && kind != SensorKind::Location {
+            return Ok(());
+        }
+        controls.vehicle_values.insert(kind as i32, batch);
+        let Some(&channel) = controls.vehicle_channels.get(&(kind as i32)) else {
+            return Ok(());
+        };
+        self.send_vehicle(channel, kind as i32).map_err(|reason| {
+            self.close(reason);
+            SendError::Closed
+        })
+    }
+
+    /// Sends the value of the vehicle sensor `kind`, if the caller has set one.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn send_vehicle(&mut self, channel: u8, kind: i32) -> Result<(), CloseReason> {
+        let Some(batch) = self.services.controls.vehicle_values.get(&kind) else {
+            return Ok(());
+        };
+        let body = batch.encode_to_vec();
+        self.send_service(channel, SENSOR_BATCH, &body)
+    }
+
     /// Returns the open touch channel and its size.
     fn touchscreen(&self) -> Option<(u8, TouchConfig)> {
         // The first entry of an ID is the advertised one.
@@ -371,19 +463,33 @@ impl Engine {
             SENSOR_REQUEST => Some(decode::<SensorRequest>(id, body)?.kind),
             _ => None,
         };
-        let Some(kind @ (NIGHT_MODE | DRIVING_STATUS)) = kind else {
+        let offered = |kind: &i32| {
+            matches!(*kind, NIGHT_MODE | DRIVING_STATUS) || self.offers(channel, *kind)
+        };
+        let Some(kind) = kind.filter(offered) else {
             self.ignore(channel, id, body.len());
             return Ok(());
         };
+        let response = StatusResponse { status: SUCCESS };
+        self.send_service(channel, SENSOR_RESPONSE, &response.encode_to_vec())?;
         let controls = &mut self.services.controls;
         if kind == NIGHT_MODE {
             controls.night_channel = Some(channel);
-        } else {
+        } else if kind == DRIVING_STATUS {
             controls.driving_channel = Some(channel);
+        } else {
+            controls.vehicle_channels.insert(kind, channel);
+            return self.send_vehicle(channel, kind);
         }
-        let response = StatusResponse { status: SUCCESS };
-        self.send_service(channel, SENSOR_RESPONSE, &response.encode_to_vec())?;
         self.send_sensor(channel, kind)
+    }
+
+    /// Says whether the sensor service of `channel` offers the vehicle sensor
+    /// of type `kind`.
+    fn offers(&self, channel: u8, kind: i32) -> bool {
+        // The first entry of an ID is the advertised one.
+        let service = self.head_unit.services.iter().find(|s| s.id == channel);
+        service.is_some_and(|s| s.vehicle_sensors.iter().any(|&k| k as i32 == kind))
     }
 
     /// Sends the current value of the offered sensor `kind`.
