@@ -146,6 +146,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-910"></a>TC-910 | In such a run, ask the phone's assistant a question by voice. The answer fits the question. | F-12 | pass |
 | <a id="tc-911"></a>TC-911 | On a Raspberry Pi 4B, run the application with a phone and `--video "v4l2h264dec ! videoconvert ! xvimagesink"`. The picture is right, touch works and music is heard. | F-08, F-09, F-11 | pass |
 | <a id="tc-912"></a>TC-912 | On a Raspberry Pi 4B, run `cargo test -p aa-adapter-gstreamer --features gstreamer --test pipeline -- --ignored`. The hardware decoder gives out one picture without waiting for the next. | F-08, Q-02 | pass |
+| <a id="tc-913"></a>TC-913 | In the run of [TC-911](#tc-911), play music and start navigation in Google Maps. The music gets quieter during the spoken directions. | F-11 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -215,6 +216,7 @@ TC-911 record:
 |---|---|
 | Computer | Raspberry Pi 4B, Debian, labwc, GStreamer 1.26.2, a Samsung phone over USB |
 | Developer report | Picture good, touch good, music good, smoothness possibly a little better than with software decoding |
+| Navigation over music | The music got quieter during the spoken directions, as expected |
 | Voice request | Not tried: the board has no microphone. The developer chose to finish M5 without it |
 | Pinch zoom and taps | Pinch zoom was good. A menu that was touched and released at once opened right away |
 | Printed at start | `v4l2h264dec0: 1 initial frames were not dequeued: bug in decoder`; the session went on |
@@ -237,7 +239,7 @@ The developer ran `aa-example run` with the `gstreamer` feature against the same
 
 A milestone is listed here after each of its requirements meets these conditions: design, and either code with a test or recorded evidence; no manual test case is open or failed, and no evidence has failed.
 
-Finished milestones: M1, M2, M3, M4
+Finished milestones: M1, M2, M3, M4, M5
 
 ## Need to Confirm
 
