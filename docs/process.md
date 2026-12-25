@@ -76,10 +76,11 @@ Exit status `0` means that all gates pass. The script stops at the first failure
 4. The documentation build, without warnings.
 5. All tests of the workspace.
 6. `docs/traceability.md` matches its sources. The sources follow the rules in [PS-02](#ps-02-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
-7. The normal dependencies of `aa-core` are `prost` and what it needs, and the check of this passes its own test (I-04).
-8. The workspace cross-compiles for ARM64 (I-03).
-9. `Cargo.lock` and `fuzz/Cargo.lock` match their manifests, and the workspace builds with every feature and Rust **1.94** without network access after the dependencies are downloaded (P-12). The lock files are checked before any other cargo command.
-10. Every dependency of the workspace and of `fuzz/` has a license that `deny.toml` allows, and comes from crates.io (P-11).
+7. The check of the API against the release (see [Release checks](#release-checks)) passes its own test.
+8. The normal dependencies of `aa-core` are `prost` and what it needs, and the check of this passes its own test (I-04).
+9. The workspace cross-compiles for ARM64 (I-03).
+10. `Cargo.lock` and `fuzz/Cargo.lock` match their manifests, and the workspace builds with every feature and Rust **1.94** without network access after the dependencies are downloaded (P-12). The lock files are checked before any other cargo command.
+11. Every dependency of the workspace and of `fuzz/` has a license that `deny.toml` allows, and comes from crates.io (P-11).
 
 ## Release checks
 
@@ -95,7 +96,7 @@ Exit status `0` means that all checks pass. The script stops at the first failur
 2. All tests under AddressSanitizer, which includes leak detection (P-10).
 3. Each fuzz target (`engine_receive` and `wire_decode`) for **60 seconds**.
 4. A list of every dependency with its license (P-11).
-5. `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it prints `semver check skipped: no tag`. A checkout without a release tag has no baseline. `aa-tls`, `aa-fake-phone`, `aa-runtime` and `aa-adapter-gstreamer` are excluded until a release tag holds them.
+5. `scripts/check-api.sh`: `cargo semver-checks` against the latest `v*` git tag that is not a pre-release (a tag with `-`) (I-01). Without such a tag it fails, so fetch the tags first. A crate that the tag does not hold is left out of the comparison and named. A crate that the tag holds and the tree does not fails the check.
 
 ## PS-02 Traceability
 

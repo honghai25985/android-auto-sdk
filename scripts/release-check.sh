@@ -38,21 +38,4 @@ done
 cargo deny list
 cargo deny --manifest-path fuzz/Cargo.toml list
 
-# I-01: compare the public API with the latest release, by version order. A tag
-# with `-` is a pre-release, which is not a baseline.
-# shortcut: a missing tag only skips the check, because the first tag is made
-# after the M1 sign-off; fail here once v0.1.0 exists.
-# shortcut: crates that the baseline does not have are excluded by name; drop
-# each --exclude once a release tag holds the crate.
-tag="$(git tag --list 'v*' --sort=-version:refname | sed '/-/d')"
-tag="${tag%%$'\n'*}"
-if [[ -z "${tag}" ]]; then
-  echo "semver check skipped: no tag"
-else
-  # A baseline copy left by an earlier run makes the package name ambiguous if
-  # target/ is not ignored.
-  rm -rf target/semver-checks
-  cargo semver-checks --workspace --exclude aa-tls --exclude aa-fake-phone --exclude aa-adapter-gstreamer \
-    --exclude aa-runtime \
-    --baseline-rev "${tag}"
-fi
+bash scripts/check-api.sh
