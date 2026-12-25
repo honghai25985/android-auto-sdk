@@ -17,7 +17,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::docs::{Docs, ManualCase};
+use crate::docs::{Docs, ManualCase, PROCESS_PREFIX, Requirement, check_side};
 use crate::{Tag, TagKind, TraceError, scan};
 
 /// The generated file, relative to the repository root.
@@ -41,12 +41,19 @@ to tags in code or to the documents it reads.
 | Requirement | Design | Code | Test case or evidence | Status |
 |---|---|---|---|---|
 ";
+/// Heading of the second requirement table.
+const PROCESS_HEADER: &str = "
+## Process requirements
+
+| Requirement | Design | Code | Test case or evidence | Status |
+|---|---|---|---|---|
+";
 
 /// Returns the matrix for the repository at `root` without writing it.
 ///
 /// The caller owns the string.
 ///
-/// Satisfies: R-02, R-03, R-04, DS-06
+/// Satisfies: P-07, P-08, P-09, PS-02
 ///
 /// # Errors
 ///
@@ -65,6 +72,9 @@ pub fn generate(root: &Path) -> Result<String, TraceError> {
         for id in &tag.ids {
             docs.known(id, &tag.file, tag.line)?;
         }
+        if let Some(case) = &tag.test_case {
+            check_side(case, &tag.ids, &tag.file, tag.line)?;
+        }
     }
     let cases = test_cases(&docs, &tags)?;
     render(&docs, &tags, &cases)
@@ -74,7 +84,7 @@ pub fn generate(root: &Path) -> Result<String, TraceError> {
 ///
 /// Writes nothing.
 ///
-/// Satisfies: R-01
+/// Satisfies: P-06
 ///
 /// # Errors
 ///
@@ -200,23 +210,53 @@ fn test_cases<'a>(docs: &Docs, tags: &'a [Tag]) -> Result<BTreeMap<&'a str, &'a 
     Ok(cases)
 }
 
-/// Renders the whole file.
+/// Renders the whole file: the software first, then the process.
 ///
 /// Fails on a gap in a finished milestone.
 fn render(docs: &Docs, tags: &[Tag], cases: &BTreeMap<&str, &Tag>) -> Result<String, TraceError> {
     let mut out = HEADER.to_owned();
-    for (id, requirement) in &docs.requirements {
+    requirement_rows(&mut out, docs, tags, false)?;
+    out.push_str(PROCESS_HEADER);
+    requirement_rows(&mut out, docs, tags, true)?;
+    out.push_str("\n## Test cases\n\n| Test case | Verifies | Test |\n|---|---|---|\n");
+    case_rows(&mut out, docs, cases, false);
+    out.push_str("\n## Process test cases\n\n| Test case | Verifies | Test |\n|---|---|---|\n");
+    case_rows(&mut out, docs, cases, true);
+    Ok(out)
+}
+
+/// Appends the rows of the process requirements, or of all others.
+///
+/// Fails on a gap in a finished milestone.
+fn requirement_rows(
+    out: &mut String,
+    docs: &Docs,
+    tags: &[Tag],
+    process: bool,
+) -> Result<(), TraceError> {
+    let wanted = docs
+        .requirements
+        .iter()
+        .filter(|(id, _)| id.starts_with(PROCESS_PREFIX) == process);
+    for (id, requirement) in wanted {
         let row = Row::new(docs, tags, id);
         if docs.finished.contains(&requirement.milestone) {
             row.require_complete(id, &requirement.milestone)?;
         }
-        row.write(&mut out, id, &requirement.title);
+        row.write(out, id, requirement);
     }
-    out.push_str("\n## Test cases\n\n| Test case | Verifies | Test |\n|---|---|---|\n");
-    for (id, tag) in cases {
+    Ok(())
+}
+
+/// Appends the rows of the process test cases, or of all others.
+fn case_rows(out: &mut String, docs: &Docs, cases: &BTreeMap<&str, &Tag>, process: bool) {
+    for (id, tag) in cases
+        .iter()
+        .filter(|(id, _)| id.starts_with(PROCESS_PREFIX) == process)
+    {
         let verifies: Vec<String> = tag.ids.iter().map(|i| id_link(docs, i)).collect();
         // The anchor is the target of the matrix links; the ID itself links on
-        // to the test (R-04: every ID is a link). Writing to a String cannot
+        // to the test (P-09: every ID is a link). Writing to a String cannot
         // fail, so the result is ignored.
         let _ = writeln!(
             out,
@@ -227,7 +267,6 @@ fn render(docs: &Docs, tags: &[Tag], cases: &BTreeMap<&str, &Tag>) -> Result<Str
             item_link(tag),
         );
     }
-    Ok(out)
 }
 
 /// Cells and state of one requirement row.
@@ -289,11 +328,16 @@ impl Row {
         let manual = manual_cases(docs, id);
         proof.extend(manual.iter().map(|case| {
             let anchor = case.id.to_ascii_lowercase();
-            format!("[{}](verification.md#{anchor})", case.id)
+            format!("[{}]({}#{anchor})", case.id, link_to(case.file))
         }));
         let evidence = docs.evidence.get(id);
         if evidence.is_some() {
-            proof.push("[evidence](verification.md#evidence)".to_owned());
+            let file = if id.starts_with(PROCESS_PREFIX) {
+                "process.md"
+            } else {
+                "verification.md"
+            };
+            proof.push(format!("[evidence]({file}#evidence)"));
         }
         Self {
             design,
@@ -305,7 +349,7 @@ impl Row {
         }
     }
 
-    /// The finished-milestone gate (R-03).
+    /// The finished-milestone gate (P-08).
     ///
     /// Fails if design or proof is missing, or a check has not passed.
     fn require_complete(&self, id: &str, milestone: &str) -> Result<(), TraceError> {
@@ -335,12 +379,14 @@ impl Row {
     }
 
     /// Appends the table row.
-    fn write(&self, out: &mut String, id: &str, title: &str) {
+    fn write(&self, out: &mut String, id: &str, requirement: &Requirement) {
         // Writing to a String cannot fail, so the result is ignored.
         let _ = writeln!(
             out,
-            "| [{id}](requirements.md#{}) {title} | {} | {} | {} | {} |",
+            "| [{id}]({}#{}) {} | {} | {} | {} | {} |",
+            link_to(requirement.file),
             id.to_ascii_lowercase(),
+            requirement.title,
             self.design.join(", "),
             self.code.join(", "),
             self.proof.join(", "),
@@ -349,16 +395,22 @@ impl Row {
     }
 }
 
-/// Link to the definition of a requirement or design ID.
+/// Link to the definition of a requirement or design ID. Callers pass only
+/// known IDs.
 fn id_link(docs: &Docs, id: &str) -> String {
-    match docs.designs.get(id) {
-        // The matrix is in `docs/` too, so the link drops the directory.
-        Some(design) => {
-            let file = design.file.trim_start_matches("docs/");
-            format!("[{id}]({file}#{})", design.anchor)
-        }
-        None => format!("[{id}](requirements.md#{})", id.to_ascii_lowercase()),
+    if let Some(design) = docs.designs.get(id) {
+        return format!("[{id}]({}#{})", link_to(design.file), design.anchor);
     }
+    let file = docs
+        .requirements
+        .get(id)
+        .map_or("requirements.md", |r| link_to(r.file));
+    format!("[{id}]({file}#{})", id.to_ascii_lowercase())
+}
+
+/// Link from the matrix to a document: both are in `docs/`.
+fn link_to(file: &str) -> &str {
+    file.trim_start_matches("docs/")
 }
 
 /// Link target of a tagged item, relative to `docs/`.

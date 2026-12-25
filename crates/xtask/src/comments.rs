@@ -16,8 +16,8 @@ use proc_macro2::{LexError, TokenStream, TokenTree};
 
 /// Words that introduce a tag, in lowercase.
 const TAG_WORDS: [&str; 3] = ["satisfies", "verifies", "test case"];
-/// Lowercase prefixes of requirement, design and test case IDs (DS-06).
-const ID_PREFIXES: [&str; 8] = ["f", "i", "q", "d", "r", "t", "ds", "tc"];
+/// Lowercase prefixes of requirement, design and test case IDs (PS-02).
+const ID_PREFIXES: [&str; 9] = ["f", "i", "q", "t", "p", "ds", "ps", "tc", "pt"];
 
 /// State of a Markdown fenced code block across consecutive lines.
 #[derive(Default)]

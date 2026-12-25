@@ -52,7 +52,7 @@ To run another command, add it at the end, for example `aa-sdk-dev cargo test --
 
 Run the container from a clone, not from a Git worktree: the credential check needs the repository data, which a worktree keeps elsewhere.
 
-The image does not hold the tools of the [release checks](verification.md#release-checks).
+The image does not hold the tools of the [release checks](process.md#release-checks).
 
 ## Install on the host
 

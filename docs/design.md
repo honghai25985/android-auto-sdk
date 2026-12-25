@@ -1,11 +1,12 @@
 # Design
 
-How the current code implements the [architecture](architecture.md): source files, types and the calls between them. It is for developers who change the SDK or write an adapter. Rules and protocol facts are not repeated here; see [What belongs here](architecture.md#what-belongs-here).
+How the current code implements the [architecture](architecture.md): source files, types and the calls between them. It is for developers who change the SDK or write an adapter. Protocol facts are not repeated here; see [What belongs here](architecture.md#what-belongs-here). **Must** marks a rule that a change must keep.
 
 ## Table of Contents
 
 - [Prerequisites](#prerequisites)
 - [Assumptions](#assumptions)
+- [Build and language rules](#build-and-language-rules)
 - [Modules](#modules)
 - [Platform interfaces](#platform-interfaces)
 - [Protocol core](#protocol-core)
@@ -14,6 +15,7 @@ How the current code implements the [architecture](architecture.md): source file
 - [GStreamer adapter](#gstreamer-adapter)
 - [USB adapter](#usb-adapter)
 - [TCP adapter and TLS](#tcp-adapter-and-tls)
+- [Test support](#test-support)
 - [Related documents](#related-documents)
 
 ## Prerequisites
@@ -23,6 +25,17 @@ Basic Rust knowledge (traits and ownership) and the crate overview in [DS-01 Cra
 ## Assumptions
 
 None.
+
+## Build and language rules
+
+Rules:
+
+- The only dependency of `aa-core` is `prost`, for protobuf encoding. The core forbids `unsafe` code.
+- `aa-tls` uses `rustls` and `ring`.
+- Each crate has its own `src/`; all except `aa-platform` have `tests/`.
+- The SDK must be a Cargo workspace in Rust, with a semantically versioned Rust API and no C or C++ API. It is built from source.
+- The minimum Rust version is 1.94, as Yocto 6.0 ships. Yocto 5.0 ships 1.75, so it needs the [meta-lts-mixins](https://git.yoctoproject.org/meta-lts-mixins/tree/?h=scarthgap/rust) `scarthgap/rust` layer, whose README says that not every Rust update is tested.
+- The Yocto layer must be `meta-aa-receiver/`.
 
 ## Modules
 
@@ -59,7 +72,19 @@ Each crate is a few source files. The table says what each one does. It leaves o
 
 ## Platform interfaces
 
-The traits are in `aa-platform`. Hollow arrows mean "implements".
+An integrator connects the SDK to a platform by implementing these interfaces.
+
+| Interface | Must be implemented | Sample implementation |
+|---|---|---|
+| `Host` | To use the runner | `App` (`aa-example`) |
+| `TransportReader`, `TransportWriter` | Always | `ChunkReader`, `NusbOut` (`aa-adapter-usb`); `Reader`, `Writer` (`aa-adapter-tcp`) |
+| `Tls` | Always; `aa-tls` provides it | `Connection`, made by `TlsClient` (`aa-tls`) |
+| `VideoOutput` | For video | `GstDisplay` (`aa-adapter-gstreamer`) |
+| `TouchSource` | For touch | `GstDisplay` (`aa-adapter-gstreamer`) |
+| `AudioOutput` | For sound | `GstAudioOutput` (`aa-adapter-gstreamer`) |
+| `AudioInput` | For the microphone | `GstAudioInput` (`aa-adapter-gstreamer`) |
+
+`Host` is a trait of `aa-runtime` and `Tls` one of `aa-core`. The platform traits are in `aa-platform`. In the diagram, hollow arrows mean "implements".
 
 ```mermaid
 classDiagram
@@ -206,6 +231,20 @@ flowchart LR
 
 A full event queue or send queue closes the session.
 
+Rules:
+
+- The caller must pass at most 16 KiB per call and then take the events. The default limit of 1024 events is above what one call can produce.
+- Events and frames that wait, and bytes that wait to be read, must be bounded. Passing a limit ends the session.
+- The reason for the end must be reported once, without received data. Printed events must hold no message bytes.
+- After a TLS failure the TLS alert must stay ready to send.
+- The runner must let its host act on the running session at least every 10 ms, so that input is not held back.
+- Media must reach the caller only between start and stop.
+- The caller gets one stop for each start. A repeated start and a stray stop are not reported. The end of the session also ends the stream, without a stop event.
+- A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has 1 to 10 pointers, a valid index and positions inside the touchscreen.
+- Driving status is unrestricted until the caller restricts it. A caller that knows the vehicle state must set it in every new session, or the phone allows everything while the vehicle moves.
+- A focus request must be answered at once, and the caller must learn of each audio focus request.
+- The caller gets the start, the timed data and the stop of each audio stream.
+
 ## Runner
 
 `run` is generic over a `Host`, which supplies transports and engines and takes reports.
@@ -307,6 +346,12 @@ flowchart TD
     Reset --> Connect
 ```
 
+Rules:
+
+- The runner must connect again after a session ends, with a pause that grows to at most 5 seconds.
+- It must give up on an incompatible version, and on TLS failing twice in a row while no phone has accepted the head unit.
+- After a failed session, it must have the link reset and discard input that is left over. A closed link needs no reset.
+
 ## Example application
 
 `App` is the `Host` of the example. It owns the window, the speakers and the microphone.
@@ -390,6 +435,12 @@ flowchart TD
     Session -->|"third in a row"| Program
 ```
 
+Rules:
+
+- The example application must read the credentials from file paths given on the command line or in its configuration.
+- The example application must lower media to 0.2 of its loudness while speech plays or the phone holds the focus for lowered sound.
+- After three sessions in a row that ended for the video, the program must end and say so. A minute of video without a failure must start the count again.
+
 ## GStreamer adapter
 
 Each output or input owns one GStreamer pipeline. `part` builds the replaceable part from its text description.
@@ -464,6 +515,20 @@ flowchart LR
     end
 ```
 
+Rules:
+
+- The adapter must play each stream as it arrives, also after a pause. More than one second of waiting audio must be dropped.
+- More than 4 MiB of video waiting counts as a backlog.
+- Each piece of video is taken as one whole picture, so that it is shown at once.
+- By default the video must be decoded in software (`avdec_h264`). A hardware decoder can hold each picture until the next one arrives; `vah264dec` of GStreamer 1.24.2 did so.
+- The adapter keeps what the protocol needs: the stream parser, the audio formats, the volume and the bounds.
+- No call may block on the video. At most 256 window events may wait; more are dropped, and then every finger is lifted.
+- A new stream must restart the pipeline and keep its window. A closed window must be noticed without video, also between sessions.
+- A new session must start with no finger down. At most ten fingers are followed, with small numbers that stay while they touch. A touch that begins outside the video is ignored, and one that leaves it stays at its edge.
+- Once a touchscreen is seen, the mouse pointer that follows it must not count.
+- The `GStreamer` bindings must be behind a cargo feature that is off by default, so that the crate cross-compiles without `GStreamer` libraries.
+- A replaceable part is a `gst-launch-1.0` description. A sink that cannot be used must be refused.
+
 ## USB adapter
 
 The device logic uses three small traits, so that tests run without USB hardware.
@@ -519,6 +584,11 @@ sequenceDiagram
     O-->>A: Transport
 ```
 
+Rules:
+
+- If a phone is already in accessory mode, the adapter must open it without sending setup requests.
+- Opening the accessory must be tried again until it succeeds or the time limit passes.
+
 ## TCP adapter and TLS
 
 `aa_adapter_tcp::connect` returns a `Transport` whose reader and writer share one socket. The fake phone is reached this way.
@@ -540,6 +610,17 @@ classDiagram
 ```
 
 The connection does not verify the certificate of the phone. See [DS-07 Credentials](architecture.md#ds-07-credentials).
+
+Rules:
+
+- The integrator must supply the certificate and private key through the Rust API, as PEM (text encoding) data.
+
+## Test support
+
+Rules:
+
+- The fake phone must work in memory or over a connection that the caller opened. It must send video and report touches, so that the window can be tried without a phone.
+- Tests must generate a temporary certificate at run time.
 
 ## Related documents
 

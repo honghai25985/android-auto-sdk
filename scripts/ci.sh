@@ -27,7 +27,7 @@ export RUSTFLAGS="-D warnings"
 
 bash scripts/test-check-secrets.sh
 bash scripts/check-secrets.sh
-# I-06: fail on a Cargo.lock that does not match its manifest. This comes first,
+# P-12: fail on a Cargo.lock that does not match its manifest. This comes first,
 # because later cargo commands would silently rewrite it. It also downloads the
 # dependencies of the offline build below.
 cargo fetch --locked
@@ -43,11 +43,11 @@ bash scripts/check-core-deps.sh
 cargo xtask trace --check
 # I-03: ARM64 cross-build; the linker is set in .cargo/config.toml.
 cargo build --workspace --locked --target aarch64-unknown-linux-gnu
-# I-06: after the fetch above, the build must need neither the network nor a
+# P-12: after the fetch above, the build must need neither the network nor a
 # change to Cargo.lock. +1.94 is the minimum Rust version; keep it equal to
 # rust-version in Cargo.toml.
 cargo +1.94 build --workspace --all-features --offline --locked
-# Q-05: fuzz/ is a separate workspace with its own dependencies.
+# P-11: fuzz/ is a separate workspace with its own dependencies.
 cargo deny --all-features check licenses sources
 cargo deny --manifest-path fuzz/Cargo.toml check \
   licenses sources

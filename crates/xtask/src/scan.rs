@@ -27,7 +27,7 @@ const SATISFIES: &str = "Satisfies:";
 const VERIFIES: &str = "Verifies:";
 /// Start of a doc line that gives a test its permanent ID.
 const TEST_CASE: &str = "Test case:";
-/// Digits in a test case ID (`TC-nnn`), as defined in DS-06.
+/// Digits in a test case ID (`TC-nnn`, `PT-nnn`), as defined in PS-02.
 const TEST_CASE_DIGITS: usize = 3;
 
 /// Kind of link from an item to requirement or design IDs.
@@ -54,7 +54,7 @@ pub struct Tag {
     pub kind: TagKind,
     /// Referenced IDs, not yet checked against the documents; never empty.
     pub ids: Vec<String>,
-    /// `TC-nnn` of the test; `Some` exactly when `kind` is `Verifies`.
+    /// `TC-nnn` or `PT-nnn` of the test; `Some` exactly when `kind` is `Verifies`.
     pub test_case: Option<String>,
     /// Path of the item, such as `aa_core::Engine::receive`.
     pub item: String,
@@ -259,7 +259,7 @@ impl ItemTags {
             .any(|a| a.path().segments.last().is_some_and(|s| s.ident == "test"));
         let checks = !self.verifies.is_empty() || !self.cases.is_empty();
         if self.bad_cases() {
-            Err("expected one `Test case: TC-nnn` line")
+            Err("expected one `Test case: TC-nnn` or `PT-nnn` line")
         } else if checks && !is_test {
             Err("`Verifies:` is only accepted on a `#[test]` function")
         } else if checks && attrs.iter().any(may_not_run) {
@@ -279,9 +279,10 @@ pub(crate) fn is_digits(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Whether `id` has the form `TC-nnn`.
+/// Whether `id` has the form `TC-nnn` or `PT-nnn`.
 pub(crate) fn is_test_case_id(id: &str) -> bool {
     id.strip_prefix("TC-")
+        .or_else(|| id.strip_prefix("PT-"))
         .is_some_and(|n| is_digits(n, TEST_CASE_DIGITS))
 }
 

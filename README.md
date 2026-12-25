@@ -49,7 +49,7 @@ Run these commands in the repository root, on the host or in the [development co
 
 Each command ends with exit status 0 on success. On failure, fix the first reported error and run the command again.
 
-For the slower checks of a milestone or release, see [Release checks](docs/verification.md#release-checks).
+For the slower checks of a milestone or release, see [Release checks](docs/process.md#release-checks).
 
 ## License
 

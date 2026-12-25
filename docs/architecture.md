@@ -30,14 +30,14 @@ No official receiver specification or Google-issued credentials are available.
 
 ## What belongs here
 
-This document says what the SDK must do and how it is divided. [Design](design.md) says how the current code does it. [Process](process.md) holds the quality gates and traceability, including DS-05 and DS-06.
+This document says what the SDK must do and how it is divided. [Design](design.md) says how the current code does it. [Process](process.md) holds the quality gates and traceability, with its own requirements, design (`PS-nn`) and evidence.
 
 | Content | Architecture (this document) | [Design](design.md) |
 |---|---|---|
 | Question it answers | What must be true? | How does the code do it? |
 | Structure | Crates and their dependencies | Source files and types |
-| Interfaces | Which ones an integrator implements, with samples | Their methods and how types relate |
-| Behavior | Protocol between phone and head unit, rules | Calls between types and functions |
+| Interfaces | That a platform is connected through them | Which to implement, their methods and the samples |
+| Behavior | Approaches, protocol between phone and head unit, security rules | Limits, language and library rules, calls between types |
 | Diagrams | Context, crates, states, protocol sequences | Class, call sequence and activity diagrams |
 | Requirement coverage | `DS-nn` sections | None |
 | Changes when | A rule, boundary or protocol fact changes | The code is restructured |
@@ -71,7 +71,7 @@ Work is split into milestones. [Verification](verification.md#milestone-status) 
 | Milestone | Name | Content | Exit criteria |
 |---|---|---|---|
 | M0 | Credential check | No SDK code: run an existing open head unit with the phone | The phone projects, or the scope is reconsidered |
-| M1 | Foundation | Workspace, quality gates, transports, Android Open Accessory (AOA) setup, traceability | A phone enters accessory mode; I-01 to I-04, I-06, D-01, D-02, R-01 to R-04 pass |
+| M1 | Foundation | Workspace, quality gates, transports, Android Open Accessory (AOA) setup, traceability | A phone enters accessory mode; I-01 to I-04, P-01, P-02, P-06 to P-09 and P-12 pass |
 | M2 | Session | Framing, Transport Layer Security (TLS), discovery, lifecycle, fake phone, runner | Authenticated session with a real phone; recovers after unplug |
 | M3 | First demo | Video, touch, GStreamer adapter, example application | Projection usable by touch on x86_64 |
 | M4 | Audio | Playback, microphone, focus | Navigation prompt lowers media volume; voice command works |
@@ -83,7 +83,7 @@ Credentials are the main risk, so M0 tests them first. If a phone later rejects 
 
 ## DS-01 Crates and dependency rule
 
-Covers: I-01, I-03, I-04, I-06, I-07, Q-05, F-14, F-15, F-16, T-07
+Covers: I-01, I-03, I-04, I-07, F-14, F-15, F-16, T-07
 
 The crates sit in rings around the protocol core. Arrows point from a crate to what it depends on. A dependency that another path already implies is not drawn.
 
@@ -122,41 +122,23 @@ flowchart TD
     App -.->|tests| Fake
 ```
 
-The developer tool `xtask` stands alone ([DS-06](process.md#ds-06-traceability)).
-
-An integrator connects the SDK to a platform by implementing these interfaces.
-
-| Interface | Must be implemented | Sample implementation |
-|---|---|---|
-| `Host` | To use the runner | `App` (`aa-example`) |
-| `TransportReader`, `TransportWriter` | Always | `ChunkReader`, `NusbOut` (`aa-adapter-usb`); `Reader`, `Writer` (`aa-adapter-tcp`) |
-| `Tls` | Always; `aa-tls` provides it | `Connection`, made by `TlsClient` (`aa-tls`) |
-| `VideoOutput` | For video | `GstDisplay` (`aa-adapter-gstreamer`) |
-| `TouchSource` | For touch | `GstDisplay` (`aa-adapter-gstreamer`) |
-| `AudioOutput` | For sound | `GstAudioOutput` (`aa-adapter-gstreamer`) |
-| `AudioInput` | For the microphone | `GstAudioInput` (`aa-adapter-gstreamer`) |
-
-[Design](design.md) shows the types and calls behind them.
+An integrator connects the SDK to a platform by implementing its interfaces. [Design](design.md#platform-interfaces) lists them, with the sample implementation of each.
 
 | Crate | Responsibility |
 |---|---|
 | `aa-core` | Protocol core |
 | `aa-platform` | Interfaces |
 | `aa-runtime` | Default runner: one session after another |
-| `aa-tls` | TLS client, with `rustls` and `ring` |
+| `aa-tls` | Transport Layer Security (TLS) client |
 | `aa-adapter-*` | OS and board adapters |
 | `aa-fake-phone` | Phone side of a session, for tests |
 | `aa-example` | [Example application](running.md) |
 
 Rules:
 
-- The core must depend on no OS, transport, multimedia or GUI crate. Its only dependency is `prost`, for protobuf encoding.
+- The core must depend on no OS, transport, multimedia or GUI crate.
 - OS and board code must live only in adapter crates and applications. PC and Raspberry Pi builds differ only there and in configuration.
 - Adapters implement the interfaces: transport, video, audio, input, storage and logging. An interface is added in the milestone that first needs it. Vehicle sensor, Bluetooth and wireless interfaces arrive in M6 unless a session needs them earlier.
-- Each crate has its own `src/` and `tests/`.
-- The SDK must be a Cargo workspace in Rust, with a semantically versioned Rust API and no C or C++ API. It is built from source.
-- The minimum Rust version is 1.94, as Yocto 6.0 ships. Yocto 5.0 ships 1.75, so it needs the [meta-lts-mixins](https://git.yoctoproject.org/meta-lts-mixins/tree/?h=scarthgap/rust) `scarthgap/rust` layer, whose README says that not every Rust update is tested.
-- The Yocto layer must be `meta-aa-receiver/`.
 - The targets are Ubuntu x86_64, and 64-bit Raspberry Pi OS with desktop (Wayland) on a Raspberry Pi 4B with an HDMI display and USB touch.
 
 ## DS-02 No-I/O core
@@ -168,7 +150,6 @@ The core must be a single-threaded state machine that performs no input or outpu
 - All external data is untrusted. Buffers and queues must be bounded.
 - Time must enter the core as an argument, so that timeouts can be tested.
 - TLS must run through a byte-in, byte-out interface of the core, so that the core needs no socket and no cryptography.
-- The core forbids `unsafe` code.
 - The runner must own the event loop: it moves bytes between the transport and the core, supplies time and passes events to the receiving adapters.
 
 | Approach | Trade-off |
@@ -197,7 +178,6 @@ flowchart LR
 
 - Over TCP, the SDK must be the client.
 - The fake phone and session replay must allow tests without a phone.
-- The fake phone must work in memory or over a connection that the caller opened. It must send video and report touches, so that the window can be tried without a phone.
 - A wireless interface arrives in M6 unless a session needs it earlier.
 
 ## DS-04 AOA setup
@@ -206,15 +186,13 @@ Covers: F-01
 
 The USB adapter must discover USB devices, switch the phone to accessory mode, and then hand a connected transport to the runner.
 
-- If a phone is already in accessory mode, the adapter must open it without sending setup requests.
 - After a failed session, the adapter must reset the phone that is in accessory mode before it connects again, because accessory protocol requests have no effect on it. It must wait a limited time for the phone to be listed again.
-- Opening the accessory must be tried again until it succeeds or the time limit passes.
 
 ## DS-07 Credentials
 
 Covers: F-05, F-18
 
-The integrator must supply the certificate and private key of the head unit at run time, through the Rust API, as in-memory PEM (text encoding) data.
+The integrator must supply the certificate and private key of the head unit at run time, as data in memory.
 
 ```mermaid
 flowchart LR
@@ -224,11 +202,9 @@ flowchart LR
 ```
 
 - Without credentials, session start must fail with a clear error. There is no fallback.
-- The example application must read the credentials from file paths given on the command line or in its configuration.
 - Authentication must stay enabled. The head unit does not verify the certificate of the phone, because no trust anchor for phones exists.
 - The SDK must never log or write the key.
-- The repository, binaries and releases must contain no certificate or private key. `scripts/check-secrets.sh` rejects credential files.
-- Tests must generate a temporary certificate at run time.
+- The repository, binaries and releases must contain no certificate or private key.
 
 A phone may reject a certificate at any time, for example after an update. The project cannot prevent this.
 
@@ -302,10 +278,6 @@ stateDiagram-v2
     Discovery --> Closed: error
 ```
 
-- The runner must connect again after a session ends, with a pause that grows to at most 5 seconds.
-- It must give up on an incompatible version, and on TLS failing twice in a row while no phone has accepted the head unit.
-- After a failed session, it must have the link reset and discard input that is left over. A closed link needs no reset.
-
 Message rules:
 
 - The discovery request must not be read: it names the phone, which is personal data.
@@ -320,14 +292,6 @@ Time rules:
 - The phone may ask for other ping times in its version response. A time outside 100 ms to 60 s, or unreadable, keeps the default. The timeout is at least two intervals.
 - A session without a discovery request after 30 s must end.
 - A goodbye of the phone must be answered and ends the session. A shutdown by the caller must say goodbye and end on the answer or after 1 s, or at once before authentication. After its own goodbye the head unit ignores other messages.
-
-Limits and reporting:
-
-- The caller must pass at most 16 KiB per call and then take the events. The default limit of 1024 events is above what one call can produce.
-- Events and frames that wait, and bytes that wait to be read, must be bounded. Passing a limit ends the session.
-- The reason for the end must be reported once, without received data. Printed events must hold no message bytes.
-- After a TLS failure the TLS alert must stay ready to send.
-- The runner must let its host act on the running session at least every 10 ms, so that input is not held back.
 
 Source: aasdk at `046b3b3`, and the sources in the code comments. See [Need to Confirm](#need-to-confirm), item 2.
 
@@ -372,8 +336,6 @@ sequenceDiagram
 
 - A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
 - A phone below protocol major 6 must get one acknowledgement (session ID, count 1) for each media message.
-- Media must reach the caller only between start and stop.
-- The caller gets one stop for each start. A repeated start and a stray stop are not reported. The end of the session also ends the stream, without a stop event.
 - A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes 2 and 3 ask for the screen of the head unit; mode 4 is projected without input focus.
 - The video focus is also sent unprompted after a setup, as openauto does. This is unverified.
 
@@ -391,11 +353,9 @@ sequenceDiagram
     H->>P: [6] sensor value (0x8003), also on each change
 ```
 
-- A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has 1 to 10 pointers, a valid index and positions inside the touchscreen.
 - Sensor type 10 is night mode, 13 is driving status (0 unrestricted, 31 fully restricted).
 - A sensor request must be answered with the response and then the current value. Night mode and driving status must be sent again when the caller changes them.
 - A request for a sensor that is not offered must not be answered.
-- Driving status is unrestricted until the caller restricts it. A caller that knows the vehicle state must set it in every new session, or the phone allows everything while the vehicle moves.
 - F-10 asks for these sensors if the protocol needs them. openauto offers them, so this project treats them as required. No phone has confirmed it.
 
 ### Audio and focus
@@ -441,10 +401,6 @@ sequenceDiagram
     P->>H: [6] close (0x8005), or stop (0x8002)
 ```
 
-- A focus request must be answered at once, and the caller must learn of each audio focus request.
-- The caller gets the start, the timed data and the stop of each audio stream.
-- The adapter must play each stream as it arrives, also after a pause. More than one second of waiting audio must be dropped.
-- The example application must lower media to 0.2 of its loudness while speech plays or the phone holds the focus for lowered sound.
 - The microphone response and the start must be sent when the phone opens the microphone, and the caller must be told. The caller must be told when the phone closes it.
 - Recorded sound must be refused while it is closed.
 - Nothing may be recorded unless the phone has the microphone open. A session that ends must stop the recording.
@@ -466,19 +422,11 @@ Covers: F-08, F-09, F-11, F-12, Q-01, Q-02
 Errors have two outcomes:
 
 - An error of the sink, such as a closed window, must end the program.
-- Another pipeline error, or more than 4 MiB of video waiting, must end only the session, so that the next one starts a new stream.
-- After three such sessions in a row the program must end and say so. A minute of video without a failure must start the count again.
+- Another error of the video, or a backlog of video, must end only the session, so that the next one starts a new stream.
+- Sessions that keep failing this way must end the program, with the reason.
 
-- Each piece of video is taken as one whole picture, so that it is shown at once.
-- By default the video must be decoded in software (`avdec_h264`). A hardware decoder can hold each picture until the next one arrives; `vah264dec` of GStreamer 1.24.2 did so.
 - The video decoder and sink, the audio sink and the microphone source must be replaceable.
-- A replaceable part is a `gst-launch-1.0` description. It may name any element, so it must come from whoever runs the program, never from the phone. A sink that cannot be used must be refused.
-- The adapter keeps what the protocol needs: the stream parser, the audio formats, the volume and the bounds.
-- No call may block on the video. At most 256 window events may wait; more are dropped, and then every finger is lifted.
-- A new stream must restart the pipeline and keep its window. A closed window must be noticed without video, also between sessions.
-- A new session must start with no finger down. At most ten fingers are followed, with small numbers that stay while they touch. A touch that begins outside the video is ignored, and one that leaves it stays at its edge.
-- Once a touchscreen is seen, the mouse pointer that follows it must not count.
-- The `GStreamer` bindings must be behind a cargo feature that is off by default, so that the crate cross-compiles without `GStreamer` libraries.
+- A replaceable part may run any element of the multimedia framework, so its description must come from whoever runs the program, never from the phone.
 
 ## Need to Confirm
 
