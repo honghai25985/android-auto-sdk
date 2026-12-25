@@ -16,6 +16,7 @@ use std::env;
 use std::fs;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::ExitCode;
+use std::thread;
 use std::time::Duration;
 
 use aa_fake_phone::{FakePhone, Script, serve};
@@ -27,11 +28,23 @@ const USAGE: &str = "usage: aa-fake-phone --accept <head unit certificate.pem> -
 [--script normal|incompatible-version|silent|goodbye|disconnect|bad-frame] [--video <file.h264>]";
 /// Exit status for a wrong command line, as is common for Unix tools.
 const EXIT_USAGE: u8 = 2;
-/// Longest silence of a head unit before the phone takes the next connection.
-/// A head unit pings every 1.5 s, so this is long past a live one.
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest silence of a head unit, or wait for it to take data, before the
+/// phone takes the next connection. A head unit pings every 1.5 s, so this is long past a live one.
+const PEER_TIMEOUT: Duration = Duration::from_secs(30);
 /// Wait for input of a projecting phone: short enough for 30 pictures a second.
 const PLAY_TIMEOUT: Duration = Duration::from_millis(10);
+/// Pause after a failed `accept`, so that a lasting failure does not spin.
+const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
+
+/// Writes a line to standard output, like `println!`, but drops it when nobody
+/// reads any more, so that the phone keeps serving.
+macro_rules! say {
+    ($($line:tt)*) => {{
+        use std::io::Write as _;
+        // Nothing can be done about a lost reader.
+        let _ = writeln!(std::io::stdout(), $($line)*);
+    }};
+}
 
 /// What the command line asks for.
 struct Request {
@@ -120,14 +133,18 @@ fn listen(request: &Request) -> Result<(), String> {
     }
     let listener = TcpListener::bind(request.address).map_err(|error| error.to_string())?;
     let address = listener.local_addr().map_err(|error| error.to_string())?;
-    println!("listening on {address}");
+    say!("listening on {address}");
     for stream in listener.incoming() {
+        if stream.is_err() {
+            // Such as no free file handle, which lasts a while.
+            thread::sleep(ACCEPT_PAUSE);
+        }
         let ended = stream
             .map_err(|error| error.to_string())
             .and_then(|mut stream| speak(&mut stream, &accepted, request.script, video.as_deref()));
         match ended {
-            Ok(()) => println!("connection ended"),
-            Err(error) => println!("connection failed: {error}"),
+            Ok(()) => say!("connection ended"),
+            Err(error) => say!("connection failed: {error}"),
         }
     }
     Ok(())
@@ -145,14 +162,15 @@ fn speak(
     script: Script,
     video: Option<&[u8]>,
 ) -> Result<(), String> {
-    let timeout = video.map_or(READ_TIMEOUT, |_| PLAY_TIMEOUT);
+    let timeout = video.map_or(PEER_TIMEOUT, |_| PLAY_TIMEOUT);
     stream
         .set_read_timeout(Some(timeout))
+        .and_then(|()| stream.set_write_timeout(Some(PEER_TIMEOUT)))
         .map_err(|error| error.to_string())?;
     let mut phone = FakePhone::new(accepted.to_vec(), script).map_err(|error| error.to_string())?;
     if let Some(video) = video {
         phone
-            .project(video, |touch| println!("input: {touch}"))
+            .project(video, |touch| say!("input: {touch}"))
             .map_err(|error| error.to_string())?;
     }
     serve(&mut phone, stream).map_err(|error| error.to_string())

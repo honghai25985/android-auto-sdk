@@ -8,12 +8,14 @@
 //! Dependencies: the `aa-fake-phone` program, `rcgen`.
 //!
 //! Constraints: loopback only; the certificate is generated at run time. It
-//! and the video file are written to the temporary directory and removed.
+//! and the video file are written to the temporary directory and removed, and a
+//! started program is killed, also when a test fails.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use rcgen::generate_simple_self_signed;
@@ -25,6 +27,41 @@ const VERSION_REQUEST: [u8; 10] = [0, 3, 0, 6, 0, 1, 0, 6, 0, 1];
 /// Version response 6.1 with status "incompatible".
 const VERSION_REFUSED: [u8; 12] = [0, 3, 0, 8, 0, 2, 0, 6, 0, 1, 0xFF, 0xFF];
 
+/// A started program, killed on drop, so that a failed test leaves none.
+struct Running(Child);
+
+impl Drop for Running {
+    /// Kills the program; it may have ended already.
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A temporary file, removed on drop.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    /// Writes `content` to the file `name` of this process.
+    fn new(name: &str, content: &[u8]) -> Self {
+        let path = std::env::temp_dir().join(format!("{}-{name}", std::process::id()));
+        fs::write(&path, content).expect("temporary file");
+        Self(path)
+    }
+
+    /// Returns the path as text.
+    fn path(&self) -> &str {
+        self.0.to_str().expect("path")
+    }
+}
+
+impl Drop for Scratch {
+    /// Removes the file; a failure only leaves it behind.
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// The program serves one connection after another with its script, and a
 /// wrong command line ends it with status 2.
 ///
@@ -34,11 +71,10 @@ const VERSION_REFUSED: [u8; 12] = [0, 3, 0, 8, 0, 2, 0, 6, 0, 1, 0xFF, 0xFF];
 fn serves_connections_with_the_chosen_script() {
     let program = env!("CARGO_BIN_EXE_aa-fake-phone");
     let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
-    let cert = std::env::temp_dir().join(format!("aa-fake-phone-{}.pem", std::process::id()));
-    fs::write(&cert, own.cert.pem()).expect("certificate");
+    let cert = Scratch::new("aa-fake-phone.pem", own.cert.pem().as_bytes());
 
-    let mut running = Command::new(program)
-        .args(["--accept", cert.to_str().expect("path")])
+    let child = Command::new(program)
+        .args(["--accept", cert.path()])
         .args([
             "--listen",
             "127.0.0.1:0",
@@ -48,8 +84,9 @@ fn serves_connections_with_the_chosen_script() {
         .stdout(Stdio::piped())
         .spawn()
         .expect("start");
+    let mut running = Running(child);
     // Kept open, because the program prints a line for each connection.
-    let mut output = BufReader::new(running.stdout.take().expect("output"));
+    let mut output = BufReader::new(running.0.stdout.take().expect("output"));
     let mut first = String::new();
     output.read_line(&mut first).expect("line");
     let address = first.trim().strip_prefix("listening on ").expect("address");
@@ -61,10 +98,8 @@ fn serves_connections_with_the_chosen_script() {
         link.read_exact(&mut answer).expect("read");
         assert_eq!(answer, VERSION_REFUSED);
     }
-    running.kill().expect("kill");
-    running.wait().expect("end");
+    drop(running);
     drop(output);
-    fs::remove_file(&cert).expect("remove");
 
     let wrong = Command::new(program)
         .args(["--script", "normal"])
@@ -81,20 +116,15 @@ fn serves_connections_with_the_chosen_script() {
 #[test]
 fn unusable_video_is_refused_at_start() {
     let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
-    let id = std::process::id();
-    let cert = std::env::temp_dir().join(format!("aa-fake-phone-video-{id}.pem"));
-    let video = std::env::temp_dir().join(format!("aa-fake-phone-video-{id}.h264"));
-    fs::write(&cert, own.cert.pem()).expect("certificate");
-    fs::write(&video, b"not a video").expect("video");
+    let cert = Scratch::new("aa-fake-phone-video.pem", own.cert.pem().as_bytes());
+    let video = Scratch::new("aa-fake-phone-video.h264", b"not a video");
 
     let refused = Command::new(env!("CARGO_BIN_EXE_aa-fake-phone"))
-        .args(["--accept", cert.to_str().expect("path")])
+        .args(["--accept", cert.path()])
         .args(["--listen", "127.0.0.1:0"])
-        .args(["--video", video.to_str().expect("path")])
+        .args(["--video", video.path()])
         .output()
         .expect("run");
-    fs::remove_file(&cert).expect("remove");
-    fs::remove_file(&video).expect("remove");
 
     assert_eq!(refused.status.code(), Some(1));
     assert!(refused.stdout.is_empty(), "it listened");

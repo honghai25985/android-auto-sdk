@@ -1,7 +1,8 @@
 //! Tests of the `run` command, as a program, against the fake phone.
 //!
 //! Responsibilities: a session over TCP that a line of input stops, and the
-//! refusal of unreadable credentials before any connection.
+//! refusal of unreadable credentials before any connection, and that lost
+//! readers of its output do not end the program.
 //!
 //! Does not own: the runner (see `aa-runtime`) or USB.
 //!
@@ -16,7 +17,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aa_fake_phone::{FakePhone, Script, serve};
 use rcgen::generate_simple_self_signed;
@@ -160,4 +161,51 @@ fn bad_credentials_connect_to_nothing() {
         assert!(!error.contains("SECRET-TEXT"), "{error}");
     }
     assert!(listener.accept().is_err(), "the program connected");
+}
+
+/// Losing the reader of standard output and error does not end the program, which still
+/// stops on a line of input.
+///
+/// Test case: TC-290
+/// Verifies: F-07
+#[test]
+fn a_closed_output_does_not_end_the_program() {
+    let dir = Scratch::new("closed-output");
+    let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
+    let cert = dir.0.join("cert.pem");
+    let key = dir.0.join("key.pem");
+    fs::write(&cert, own.cert.pem()).expect("certificate");
+    fs::write(&key, own.signing_key.serialize_pem()).expect("key");
+    let (reader, writer) = std::io::pipe().expect("pipe");
+    drop(reader);
+
+    let mut program = Command::new(env!("CARGO_BIN_EXE_aa-example"))
+        .args(["run", "--cert", cert.to_str().expect("path")])
+        .args(["--key", key.to_str().expect("path")])
+        // Nothing listens there; no phone is needed.
+        .args(["--tcp", "127.0.0.1:1"])
+        .args(NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(writer.try_clone().expect("pipe"))
+        .stderr(writer)
+        .spawn()
+        .expect("start");
+    program
+        .stdin
+        .take()
+        .expect("input")
+        .write_all(b"\n")
+        .expect("write");
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = program.try_wait().expect("wait") {
+            break status;
+        }
+        if started.elapsed() > TIMEOUT {
+            let _ = program.kill();
+            panic!("the program did not stop");
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(status.success(), "{status}");
 }

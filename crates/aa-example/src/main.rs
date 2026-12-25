@@ -13,6 +13,25 @@
 
 #![forbid(unsafe_code)]
 
+/// Writes a line to standard output, like `println!`, but drops it when nobody
+/// reads any more: a panic would end a session without a goodbye.
+macro_rules! say {
+    ($($line:tt)*) => {{
+        use std::io::Write as _;
+        // Nothing can be done about a lost reader.
+        let _ = writeln!(std::io::stdout(), $($line)*);
+    }};
+}
+
+/// Like [`say!`], for standard error: `eprintln!` panics in the same way.
+macro_rules! complain {
+    ($($line:tt)*) => {{
+        use std::io::Write as _;
+        // Nothing can be done about a lost reader.
+        let _ = writeln!(std::io::stderr(), $($line)*);
+    }};
+}
+
 mod session;
 mod sound;
 
@@ -57,20 +76,20 @@ fn main() -> ExitCode {
     let request = match parse_args(&args) {
         Ok(request) => request,
         Err(message) => {
-            eprintln!("{message}");
+            complain!("{message}");
             return ExitCode::from(EXIT_USAGE);
         }
     };
     let result = match request {
         Request::Probe(phone) => probe(&NusbBus, phone)
-            .map(|accessory| println!("accessory open: {accessory}"))
+            .map(|accessory| say!("accessory open: {accessory}"))
             .map_err(|error| error.to_string()),
         Request::Run(settings) => run_command(&settings),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("error: {error}");
+            complain!("error: {error}");
             ExitCode::FAILURE
         }
     }

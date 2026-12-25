@@ -103,7 +103,7 @@ impl Sound {
                 (self.media, self.speech, self.system) = (media, speech, system);
                 self.broken = false;
             }
-            Err(error) => eprintln!("no sound: {error}"),
+            Err(error) => complain!("no sound: {error}"),
         }
     }
 
@@ -133,7 +133,7 @@ impl Sound {
             _ => &mut self.system,
         };
         if let Err(error) = output.push(data) {
-            eprintln!("{error}; no sound until the next session");
+            complain!("{error}; no sound until the next session");
             self.broken = true;
         }
     }
