@@ -1,5 +1,5 @@
 //! The session state machine: version, TLS handshake, authentication, service
-//! discovery and the channels.
+//! discovery, the channels and ping.
 //!
 //! Responsibilities: the order of the session steps, which channels are open,
 //! the events to report and their limits.
@@ -25,7 +25,8 @@ use prost::Message as _;
 
 use crate::liveness::Liveness;
 use crate::messages::{
-    ChannelOpenRequest, ChannelOpenResponse, ServiceDiscoveryResponse, ServiceEntry,
+    ChannelOpenRequest, ChannelOpenResponse, PingRequest, PingResponse, ServiceDiscoveryResponse,
+    ServiceEntry,
 };
 use crate::transmit::SendQueue;
 use crate::wire::{Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, Frame, FrameDecoder, Message};
@@ -49,6 +50,10 @@ const DISCOVERY_RESPONSE: u16 = 6;
 const CHANNEL_OPEN_REQUEST: u16 = 7;
 /// Message ID of a channel open response (LIVI; unverified).
 const CHANNEL_OPEN_RESPONSE: u16 = 8;
+/// Message ID of a ping request (LIVI; unverified).
+const PING_REQUEST: u16 = 11;
+/// Message ID of a ping response (LIVI; unverified).
+const PING_RESPONSE: u16 = 12;
 /// Channel open status of success (LIVI; unverified).
 const STATUS_SUCCESS: i32 = 0;
 /// Protocol version the SDK asks for (LIVI; unverified).
@@ -342,18 +347,29 @@ impl Engine {
         if self.state == State::Closed {
             return;
         }
-        if let Err(reason) = self.handle_input(bytes) {
+        if let Err(reason) = self.handle_input(bytes, now) {
             self.close(reason);
         }
     }
 
     /// Acts on the time `now`: a deadline that passed closes the session with
-    /// [`CloseReason::Timeout`]. Never blocks.
+    /// [`CloseReason::Timeout`], and a running session queues a ping when one
+    /// is due. May allocate; never blocks.
     ///
     /// Satisfies: F-07, DS-09
     pub fn tick(&mut self, now: Instant) {
-        if self.state != State::Closed && self.liveness.expired(now) {
+        if self.state == State::Closed {
+            return;
+        }
+        if self.liveness.expired(now) {
             self.close(CloseReason::Timeout);
+            return;
+        }
+        if let Some(timestamp_ns) = self.liveness.ping_due(now) {
+            let ping = PingRequest { timestamp_ns }.encode_to_vec();
+            if let Err(reason) = self.send_encrypted(PING_REQUEST, &ping) {
+                self.close(reason);
+            }
         }
     }
 
@@ -415,18 +431,19 @@ impl Engine {
             })
     }
 
-    /// Buffers `bytes` and handles the frames they complete.
+    /// Buffers `bytes`, which arrived at `now`, and handles the frames they
+    /// complete.
     ///
     /// # Errors
     ///
     /// The reason to close the session.
-    fn handle_input(&mut self, bytes: &[u8]) -> Result<(), CloseReason> {
+    fn handle_input(&mut self, bytes: &[u8], now: Instant) -> Result<(), CloseReason> {
         self.decoder.push(bytes).map_err(CloseReason::Protocol)?;
         while self.state != State::Closed {
             let Some(frame) = self.decoder.next_frame().map_err(CloseReason::Protocol)? else {
                 break;
             };
-            self.handle_frame(frame)?;
+            self.handle_frame(frame, now)?;
         }
         Ok(())
     }
@@ -437,7 +454,7 @@ impl Engine {
     /// # Errors
     ///
     /// The reason to close the session.
-    fn handle_frame(&mut self, mut frame: Frame) -> Result<(), CloseReason> {
+    fn handle_frame(&mut self, mut frame: Frame, now: Instant) -> Result<(), CloseReason> {
         let channel = frame.channel;
         let encrypted = frame.flags & FLAG_ENCRYPTED != 0;
         let authenticated = !matches!(self.state, State::Version | State::Handshake);
@@ -457,7 +474,12 @@ impl Engine {
             frame.payload = plaintext;
         }
         match self.assembler.push(frame).map_err(CloseReason::Protocol)? {
-            Some(message) => self.handle_message(message),
+            Some(message) => {
+                self.handle_message(message)?;
+                // After it, so that the discovery request starts the pings.
+                self.liveness.heard(now);
+                Ok(())
+            }
             None => Ok(()),
         }
     }
@@ -481,6 +503,11 @@ impl Engine {
             (State::Running, CONTROL_CHANNEL, DISCOVERY_REQUEST) => {
                 Err(CloseReason::UnexpectedMessage { channel, id })
             }
+            (State::Discovery | State::Running, CONTROL_CHANNEL, PING_REQUEST) => {
+                self.on_ping(&body)
+            }
+            // The answer to a ping only shows that the phone is there.
+            (State::Running, CONTROL_CHANNEL, PING_RESPONSE) => Ok(()),
             (State::Discovery | State::Running, CONTROL_CHANNEL, _) => {
                 self.ignore(channel, id, body.len());
                 Ok(())
@@ -522,6 +549,8 @@ impl Engine {
         if u16::from_be_bytes([status_high, status_low]) == VERSION_INCOMPATIBLE {
             return Err(CloseReason::IncompatibleVersion { major, minor });
         }
+        self.liveness
+            .use_settings(body.get(6..).unwrap_or_default());
         self.state = State::Handshake;
         self.send_tls_output()?;
         // Last, because a full queue closes the session and nothing may be
@@ -584,6 +613,20 @@ impl Engine {
         self.state = State::Running;
         self.report(Event::ServicesAdvertised);
         Ok(())
+    }
+
+    /// Answers a ping of the phone with its timestamp.
+    ///
+    /// # Errors
+    ///
+    /// The reason to close the session.
+    fn on_ping(&mut self, body: &[u8]) -> Result<(), CloseReason> {
+        let ping = PingRequest::decode(body)
+            .map_err(|_| CloseReason::Protocol(CoreError::MalformedMessage { id: PING_REQUEST }))?;
+        let answer = PingResponse {
+            timestamp_ns: ping.timestamp_ns,
+        };
+        self.send_encrypted(PING_RESPONSE, &answer.encode_to_vec())
     }
 
     /// Handles a message on a channel other than the control channel: the

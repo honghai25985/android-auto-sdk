@@ -122,6 +122,7 @@ pub fn authenticated(limits: Limits) -> Engine {
 /// # Panics
 ///
 /// Panics if the last event is not `Closed`.
+#[allow(dead_code, reason = "not used by every test file")]
 pub fn close_reason(mut engine: Engine, bytes: &[u8]) -> CloseReason {
     engine.receive(bytes, now());
     match events(&mut engine).pop() {

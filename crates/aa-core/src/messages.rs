@@ -82,7 +82,6 @@ pub(crate) struct ChannelOpenResponse {
 
 /// A liveness probe.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct PingRequest {
     /// Time of the sender, in nanoseconds.
     #[prost(int64, required, tag = "1")]
@@ -91,7 +90,6 @@ pub(crate) struct PingRequest {
 
 /// Answer to a liveness probe.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct PingResponse {
     /// The timestamp of the request.
     #[prost(int64, required, tag = "1")]
@@ -114,7 +112,6 @@ pub(crate) struct ByeByeResponse {}
 
 /// Settings that follow the status in a version response.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct VersionOptions {
     /// Settings of the connection.
     #[prost(message, optional, tag = "1")]
@@ -123,7 +120,6 @@ pub(crate) struct VersionOptions {
 
 /// Settings of the connection.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct ConnectionSettings {
     /// How the phone wants to be pinged.
     #[prost(message, optional, tag = "1")]
@@ -132,7 +128,6 @@ pub(crate) struct ConnectionSettings {
 
 /// Ping times that the phone asks for.
 #[derive(Clone, PartialEq, prost::Message)]
-#[allow(dead_code, reason = "the engine does not use it yet")]
 pub(crate) struct PingSettings {
     /// Silence after which the link is lost, in milliseconds.
     #[prost(uint32, optional, tag = "1")]
