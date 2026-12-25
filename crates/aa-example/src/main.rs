@@ -1,57 +1,71 @@
 //! `aa-example`: the example application of the SDK.
 //!
 //! Responsibilities: the command line, and the `probe` command, which switches
-//! a phone to accessory mode and opens it.
+//! a phone to accessory mode and opens it. The `run` command is in `session`.
 //!
-//! Does not own: USB access (see `aa-adapter-usb`) or a projection session,
-//! which does not exist yet.
+//! Does not own: USB access (see `aa-adapter-usb`) or the session (see
+//! `aa-runtime`).
 //!
-//! Dependencies: `aa-adapter-usb`.
+//! Dependencies: `aa-adapter-usb`, the `session` module.
 //!
 //! Constraints: sends USB requests only to the device given on the command
-//! line.
+//! line, or to a phone that is already in accessory mode.
 
 #![forbid(unsafe_code)]
 
+mod session;
+
 use std::env;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use aa_adapter_usb::{
     AccessoryIdentity, AoaError, Bus, NusbBus, UsbId, is_accessory, open_accessory,
 };
 
+use session::{Link, Settings, USB_TIMEOUT, run_command};
+
 /// Shown when the command line is not understood.
-const USAGE: &str = "usage: aa-example probe --device vvvv:pppp";
+const USAGE: &str = "usage: aa-example probe --device vvvv:pppp
+       aa-example run --cert <file> --key <file> (--device vvvv:pppp | --tcp ip:port)";
 /// Exit status for a wrong command line, as is common for Unix tools.
 const EXIT_USAGE: u8 = 2;
-/// Longest wait for the phone to come back in accessory mode. Project default,
-/// not measured.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// What the command line asks for.
+#[derive(Debug, PartialEq)]
+enum Request {
+    /// Check that a phone enters accessory mode.
+    Probe(UsbId),
+    /// Hold sessions with a phone.
+    Run(Settings),
+}
 
 /// Runs the command given on the command line.
 ///
-/// Exit status: 0 on success, 1 if the phone could not be opened, 2 for a wrong
-/// command line. Errors go to standard error.
+/// Exit status: 0 on success, 1 if the command failed, 2 for a wrong command
+/// line. Errors go to standard error.
 fn main() -> ExitCode {
     // Not `env::args`, which panics on an argument that is not Unicode. A lossy
-    // copy cannot parse as a USB ID, so such an argument is still rejected.
+    // copy cannot parse as a USB ID or address, so such an argument is rejected
+    // there; as a file name it is not found.
     let args: Vec<String> = env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let phone = match parse_args(&args) {
-        Ok(phone) => phone,
+    let request = match parse_args(&args) {
+        Ok(request) => request,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(EXIT_USAGE);
         }
     };
-    match probe(&NusbBus, phone) {
-        Ok(accessory) => {
-            println!("accessory open: {accessory}");
-            ExitCode::SUCCESS
-        }
+    let result = match request {
+        Request::Probe(phone) => probe(&NusbBus, phone)
+            .map(|accessory| println!("accessory open: {accessory}"))
+            .map_err(|error| error.to_string()),
+        Request::Run(settings) => run_command(&settings),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
@@ -59,24 +73,40 @@ fn main() -> ExitCode {
     }
 }
 
-/// Returns the device named by `args`, the arguments after the program name.
+/// Returns what `args`, the arguments after the program name, ask for.
 ///
 /// # Errors
 ///
-/// A message for the user if `args` is not a valid `probe` command.
-fn parse_args(args: &[String]) -> Result<UsbId, String> {
+/// A message for the user if `args` is not a valid command.
+fn parse_args(args: &[String]) -> Result<Request, String> {
+    let usage = || USAGE.to_owned();
+    let id = |text: &str| text.parse().map_err(|error| format!("{error}\n{USAGE}"));
     match args {
-        [command, option, id] if command == "probe" && option == "--device" => {
-            id.parse().map_err(|error| format!("{error}\n{USAGE}"))
+        [command, option, phone] if command == "probe" && option == "--device" => {
+            id(phone).map(Request::Probe)
         }
-        _ => Err(USAGE.to_owned()),
+        [command, cert, certificate, key, key_file, link, target]
+            if command == "run" && cert == "--cert" && key == "--key" =>
+        {
+            let link = match link.as_str() {
+                "--device" => Link::Usb(id(target)?),
+                "--tcp" => Link::Tcp(target.parse().map_err(|_| usage())?),
+                _ => return Err(usage()),
+            };
+            Ok(Request::Run(Settings {
+                certificate: certificate.into(),
+                key: key_file.into(),
+                link,
+            }))
+        }
+        _ => Err(usage()),
     }
 }
 
 /// Opens `phone` as an accessory, closes it again and returns the ID it has in
 /// accessory mode.
 ///
-/// Blocks for the USB requests plus at most [`PROBE_TIMEOUT`].
+/// Blocks for the USB requests plus at most [`USB_TIMEOUT`].
 ///
 /// # Errors
 ///
@@ -84,7 +114,7 @@ fn parse_args(args: &[String]) -> Result<UsbId, String> {
 ///
 /// Satisfies: F-01
 fn probe(bus: &impl Bus, phone: UsbId) -> Result<UsbId, AoaError> {
-    let _link = open_accessory(bus, phone, &AccessoryIdentity::default(), PROBE_TIMEOUT)?;
+    let _link = open_accessory(bus, phone, &AccessoryIdentity::default(), USB_TIMEOUT)?;
     // The link does not carry the ID, so look it up while the device is open.
     bus.devices()?
         .into_iter()
@@ -99,23 +129,38 @@ mod tests {
     use super::*;
 
     /// Parses `line`, split at spaces.
-    fn parse(line: &str) -> Result<UsbId, String> {
+    fn parse(line: &str) -> Result<Request, String> {
         let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
         parse_args(&args)
     }
 
-    /// Only a complete `probe` command names a device; anything else prints the
-    /// usage and touches no device.
+    /// Only a complete command is accepted; anything else prints the usage and
+    /// touches no device.
     ///
     /// Test case: TC-060
     /// Verifies: F-01
     #[test]
-    fn only_a_complete_probe_command_is_accepted() {
+    fn only_a_complete_command_is_accepted() {
         let phone = UsbId {
             vendor: 0x1234,
             product: 0xABCD,
         };
-        assert_eq!(parse("probe --device 1234:abcd"), Ok(phone));
+        assert_eq!(parse("probe --device 1234:abcd"), Ok(Request::Probe(phone)));
+        let run = |link| {
+            Ok(Request::Run(Settings {
+                certificate: "c.pem".into(),
+                key: "k.pem".into(),
+                link,
+            }))
+        };
+        assert_eq!(
+            parse("run --cert c.pem --key k.pem --device 1234:abcd"),
+            run(Link::Usb(phone))
+        );
+        assert_eq!(
+            parse("run --cert c.pem --key k.pem --tcp 127.0.0.1:5277"),
+            run(Link::Tcp(([127, 0, 0, 1], 5277).into()))
+        );
         for bad in [
             "",
             "probe",
@@ -123,6 +168,10 @@ mod tests {
             "probe --device phone",
             "probe --device 1234:abcd extra",
             "scan --device 1234:abcd",
+            "run --cert c.pem --key k.pem",
+            "run --cert c.pem --key k.pem --tcp localhost",
+            "run --cert c.pem --key k.pem --serial 1",
+            "run --key k.pem --cert c.pem --tcp 127.0.0.1:5277",
         ] {
             assert!(parse(bad).unwrap_err().contains(USAGE), "{bad:?}");
         }

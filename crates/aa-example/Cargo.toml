@@ -1,8 +1,9 @@
 # Purpose:     Manifest of the example application.
 # Responsibilities: package data, dependencies and lint inheritance of the
 #              example.
-# Does not own: USB access, which aa-adapter-usb implements.
-# Dependencies: aa-adapter-usb.
+# Does not own: USB or TCP access, which the adapters implement, or the session,
+#              which aa-runtime runs.
+# Dependencies: the SDK crates; aa-fake-phone and rcgen for tests.
 # Consumer:    cargo.
 # Constraints: an application, not a library; nothing depends on it.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -15,7 +16,17 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aa-adapter-tcp = { path = "../aa-adapter-tcp" }
 aa-adapter-usb = { path = "../aa-adapter-usb" }
+aa-core = { path = "../aa-core" }
+aa-platform = { path = "../aa-platform" }
+aa-runtime = { path = "../aa-runtime" }
+aa-tls = { path = "../aa-tls" }
+
+[dev-dependencies]
+aa-fake-phone = { path = "../aa-fake-phone" }
+# Makes the throwaway head unit certificate. License: MIT OR Apache-2.0.
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 
 [lints]
 workspace = true

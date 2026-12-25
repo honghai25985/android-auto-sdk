@@ -3,7 +3,8 @@
 //! Responsibilities: finding the phone, Android Open Accessory (AOA)
 //! negotiation, which asks it to enter accessory mode, and the transport
 //! interface of `aa-platform` over USB bulk transfers. [`open_accessory`] does
-//! all of this.
+//! all of this, and [`recover_accessory`] resets a phone after a failed
+//! session.
 //!
 //! Does not own: protocol parsing or reconnection policy.
 //!
@@ -23,4 +24,6 @@ mod device;
 
 pub use aoa::{AccessoryIdentity, AoaError, ControlIo, start_accessory};
 pub use bulk::{BulkIn, ChunkReader};
-pub use device::{Bus, NusbBus, ParseUsbIdError, UsbId, is_accessory, open_accessory};
+pub use device::{
+    Bus, NusbBus, ParseUsbIdError, UsbId, is_accessory, open_accessory, recover_accessory,
+};

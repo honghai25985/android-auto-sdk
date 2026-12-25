@@ -28,14 +28,24 @@ dependencies = [
 name = "aa-example"
 version = "0.2.0"
 dependencies = [
+ "aa-adapter-tcp",
  "aa-adapter-usb",
+ "aa-core",
+ "aa-fake-phone",
+ "aa-platform",
+ "aa-runtime",
+ "aa-tls",
+ "rcgen",
 ]
 
 [[package]]
 name = "aa-fake-phone"
 version = "0.2.0"
 dependencies = [
+ "aa-adapter-tcp",
  "aa-core",
+ "aa-platform",
+ "aa-runtime",
  "aa-tls",
  "rcgen",
  "rustls",
@@ -44,6 +54,14 @@ dependencies = [
 [[package]]
 name = "aa-platform"
 version = "0.2.0"
+
+[[package]]
+name = "aa-runtime"
+version = "0.2.0"
+dependencies = [
+ "aa-core",
+ "aa-platform",
+]
 
 [[package]]
 name = "aa-tls"
