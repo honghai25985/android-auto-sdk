@@ -446,7 +446,8 @@ Message rules:
 - The discovery request must not be read: it names the phone, which is personal data.
 - A message that the current step does not expect must end the session. So must a second discovery request, decrypted data before authentication, and an encrypted or plaintext frame at the wrong time. An unknown message on the control channel after authentication is only reported. So are, on an open service channel, an unknown message, a stop without a stream and media without a stream.
 - The service list must hold only the services that the caller registered, each once, never channel 0. The service ID is the channel number, and channel frames carry the control flag.
-- A channel must open only for a registered service, on its own number, once. Another open request, or a message on a channel that is not open, must end the session.
+- A channel must open only for a registered service, on its own number, once until it is closed. Another open request, or a message on a channel that is not open, must end the session.
+- A channel close notification (`9`), a control message on the channel that closes, must end its stream, microphone or sensor subscriptions, so that the phone can open it again. No run with a phone has shown it.
 - Messages of a service that the caller runs must reach the caller with their body. The core runs the others ([Service protocol](#service-protocol)).
 
 Time rules:

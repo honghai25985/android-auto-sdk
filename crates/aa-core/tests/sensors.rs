@@ -208,3 +208,22 @@ fn a_withdrawn_value_is_forgotten() {
     engine.set_sensor(speed).expect("offered");
     assert_eq!(sent(&mut engine).len(), 2);
 }
+
+/// A closed sensor channel drops its subscriptions.
+///
+/// Test case: TC-295
+/// Verifies: F-15
+#[test]
+fn a_closed_sensor_channel_drops_subscriptions() {
+    let mut engine = running(Limits::default(), service());
+    engine.receive(&request(3), now());
+    sent(&mut engine);
+    let mut close = frame(SENSORS, 9, &[]);
+    // Message 9 with the control flag.
+    close[1] = 0x0F;
+    engine.receive(&close, now());
+    engine
+        .set_sensor(SensorValue::Speed { mm_per_s: 1000 })
+        .expect("offered");
+    assert_eq!(sent(&mut engine), Vec::<Vec<u8>>::new());
+}

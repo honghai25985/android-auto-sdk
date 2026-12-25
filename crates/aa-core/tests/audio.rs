@@ -305,3 +305,50 @@ fn another_microphone_does_not_close_the_open_one() {
     assert_eq!(events(&mut engine), []);
     assert_eq!(engine.send_microphone(b"ab", now()), Ok(()));
 }
+
+/// A closed channel ends its stream or its microphone, and can be opened
+/// again.
+///
+/// Test case: TC-291
+/// Verifies: F-03
+#[test]
+fn a_closed_channel_ends_its_media_and_opens_again() {
+    let services = vec![media(), Service::microphone(MICROPHONE)];
+    let mut engine = running(Limits::default(), services);
+    engine.receive(&frame(AUDIO, 0x8001, &[0x08, 0x01, 0x10, 0x00]), now());
+    engine.receive(&frame(MICROPHONE, 0x8005, &[0x08, 0x01]), now());
+    events(&mut engine);
+    sent(&mut engine);
+
+    for channel in [AUDIO, MICROPHONE] {
+        // Message 9 with the control flag.
+        let mut close = frame(channel, 9, &[]);
+        close[1] = 0x0F;
+        engine.receive(&close, now());
+    }
+    assert_eq!(
+        events(&mut engine),
+        [
+            Event::AudioStopped {
+                channel: AUDIO,
+                stream: AudioStream::Media
+            },
+            Event::MicrophoneClosed {
+                channel: MICROPHONE
+            },
+        ]
+    );
+    assert_eq!(sent(&mut engine), Vec::<Vec<u8>>::new());
+    assert_eq!(
+        engine.send_microphone(b"ab", now()),
+        Err(SendError::ChannelNotOpen)
+    );
+
+    let mut open = frame(AUDIO, 7, &[0x08, 0x00, 0x10, AUDIO]);
+    open[1] = 0x0F;
+    engine.receive(&open, now());
+    assert_eq!(
+        events(&mut engine),
+        [Event::ChannelOpened { channel: AUDIO }]
+    );
+}
