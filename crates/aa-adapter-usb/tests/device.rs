@@ -58,6 +58,8 @@ struct FakeBus {
     listed: Cell<usize>,
     /// Error of every start request, if any.
     start_error: Option<fn() -> TransportError>,
+    /// Error of every reset, if any.
+    reset_error: Option<fn() -> TransportError>,
     /// Number of `open` calls that are denied before one succeeds.
     denied_opens: Cell<usize>,
     /// Start and open calls so far.
@@ -71,6 +73,7 @@ impl FakeBus {
             listings,
             listed: Cell::new(0),
             start_error: None,
+            reset_error: None,
             denied_opens: Cell::new(0),
             calls: RefCell::default(),
         }
@@ -115,7 +118,10 @@ impl Bus for FakeBus {
     /// None.
     fn reset(&self, id: UsbId) -> Result<(), AoaError> {
         self.calls.borrow_mut().push(Call::Reset(id));
-        Ok(())
+        match self.reset_error {
+            Some(error) => Err(error().into()),
+            None => Ok(()),
+        }
     }
 
     /// Records the call and returns a [`DeadLink`].
@@ -361,11 +367,65 @@ fn recovery_waits_for_the_accessory_to_return() {
     recover_accessory(&bus, TIMEOUT).unwrap();
     assert_eq!(bus.listed.get(), 3);
 
-    // A phone that comes back in its normal mode is not waited for for ever.
-    let normal = FakeBus::new(vec![vec![ACCESSORY], vec![PHONE]]);
+    // A phone that does not come back is not waited for for ever.
+    let lost = FakeBus::new(vec![vec![ACCESSORY], vec![]]);
     let start = Instant::now();
-    recover_accessory(&normal, SHORT).unwrap();
+    recover_accessory(&lost, SHORT).unwrap();
     let elapsed = start.elapsed();
     assert!(elapsed >= SHORT && elapsed < SHORT_BOUND, "{elapsed:?}");
-    assert_eq!(normal.calls.into_inner(), [Call::Reset(ACCESSORY)]);
+    assert_eq!(lost.calls.into_inner(), [Call::Reset(ACCESSORY)]);
+}
+
+/// A device that restarts because of the reset can be gone before the reset
+/// call returns, which is what the reset is for.
+///
+/// Test case: TC-267
+/// Verifies: F-07
+#[test]
+fn reset_that_drops_the_device_is_a_success() {
+    let bus = FakeBus {
+        reset_error: Some(|| TransportError::Closed),
+        ..FakeBus::new(vec![vec![ACCESSORY], vec![], vec![ACCESSORY]])
+    };
+    recover_accessory(&bus, TIMEOUT).unwrap();
+    assert_eq!(bus.listed.get(), 3);
+
+    let refused = FakeBus {
+        reset_error: Some(|| TransportError::PermissionDenied),
+        ..FakeBus::new(vec![vec![ACCESSORY]])
+    };
+    let error = recover_accessory(&refused, TIMEOUT).unwrap_err();
+    assert!(matches!(error, AoaError::PermissionDenied), "{error:?}");
+}
+
+/// A phone that comes back in its normal mode is there to be switched, so
+/// recovery does not wait for an accessory.
+///
+/// Test case: TC-269
+/// Verifies: F-07
+#[test]
+fn recovery_ends_when_the_phone_returns_in_its_normal_mode() {
+    let bus = FakeBus::new(vec![vec![ACCESSORY], vec![], vec![PHONE]]);
+    recover_accessory(&bus, TIMEOUT).unwrap();
+    assert_eq!(bus.listed.get(), 3);
+}
+
+/// A device that left during the reset can still be listed for a moment, and
+/// that entry must not be taken for its return.
+///
+/// Test case: TC-270
+/// Verifies: F-07
+#[test]
+fn entry_of_a_dropped_device_is_not_its_return() {
+    let bus = FakeBus {
+        reset_error: Some(|| TransportError::Closed),
+        ..FakeBus::new(vec![
+            vec![ACCESSORY],
+            vec![ACCESSORY],
+            vec![],
+            vec![ACCESSORY],
+        ])
+    };
+    recover_accessory(&bus, TIMEOUT).unwrap();
+    assert_eq!(bus.listed.get(), 4);
 }

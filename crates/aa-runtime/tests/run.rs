@@ -237,10 +237,14 @@ impl Host for Script {
             self.stop.store(true, Ordering::Relaxed);
             return Err("no more links");
         };
-        let steps = link.ok_or("no phone")?;
+        let mut steps = link.ok_or("no phone")?;
         let written = Arc::new(Mutex::new(Vec::new()));
         self.written.push(Arc::clone(&written));
         let deaf = Arc::new(AtomicBool::new(matches!(steps.first(), Some(Step::Deaf))));
+        // The runner drops what waits in the first link, so nothing does.
+        if self.written.len() == 1 {
+            steps.insert(0, Step::Quiet);
+        }
         Ok(Transport {
             reader: Box::new(Reader(
                 steps.into(),
@@ -322,7 +326,10 @@ fn a_new_session_follows_a_goodbye() {
         authenticated(&[Step::Unplug]),
     ]);
     assert_eq!(host.run(), Ok(()));
-    assert_eq!(host.attempts, [Attempt::Fresh; 3]);
+    assert_eq!(
+        host.attempts,
+        [Attempt::Recover, Attempt::Fresh, Attempt::Fresh]
+    );
     assert!(host.sent(0).ends_with(GOODBYE_ANSWER));
     assert_eq!(host.count("PhoneGoodbye"), 1);
     assert_eq!(host.count("LinkLost(Closed)"), 1);
@@ -337,7 +344,7 @@ fn a_new_session_follows_a_goodbye() {
 fn stop_says_goodbye() {
     let mut host = Script::new([authenticated(&[Step::Quiet, Step::Stop])]);
     assert_eq!(host.run(), Ok(()));
-    assert_eq!(host.attempts, [Attempt::Fresh]);
+    assert_eq!(host.attempts, [Attempt::Recover]);
     assert!(host.sent(0).ends_with(OWN_GOODBYE));
     assert_eq!(host.count("LocalShutdown"), 1);
 
@@ -358,11 +365,11 @@ fn repeating_failures_give_up() {
         old.run(),
         Err(Fatal::IncompatibleVersion { major: 6, minor: 1 })
     );
-    assert_eq!(old.attempts, [Attempt::Fresh]);
+    assert_eq!(old.attempts, [Attempt::Recover]);
 
     let mut refused = Script::new([refusing(), refusing()]);
     assert!(matches!(refused.run(), Err(Fatal::Tls(_))));
-    assert_eq!(refused.attempts, [Attempt::Fresh, Attempt::Recover]);
+    assert_eq!(refused.attempts, [Attempt::Recover, Attempt::Recover]);
 
     let mut broken = Script::new([Some(vec![])]);
     broken.no_tls = true;
@@ -415,7 +422,7 @@ fn a_stuck_link_is_recovered() {
     assert_eq!(
         host.attempts,
         [
-            Attempt::Fresh,
+            Attempt::Recover,
             Attempt::Recover,
             Attempt::Recover,
             Attempt::Recover
@@ -453,7 +460,7 @@ fn a_failed_session_recovers() {
     assert_eq!(
         host.attempts,
         [
-            Attempt::Fresh,
+            Attempt::Recover,
             Attempt::Recover,
             Attempt::Fresh,
             // The third link failed before authentication.
@@ -574,6 +581,7 @@ fn session_waits_are_short() {
     assert_eq!(host.run(), Ok(()));
     let waits = host.waits.lock().expect("lock");
     assert!(!waits.is_empty());
-    let longest = waits.iter().max().copied();
+    // The first read drops old input, before the session.
+    let longest = waits.iter().skip(1).max().copied();
     assert!(longest <= Some(Duration::from_millis(10)), "{longest:?}");
 }

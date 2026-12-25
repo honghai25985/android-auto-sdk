@@ -107,7 +107,7 @@ To see how the application recovers, add `--script` to the command of step 2:
 ## Run with a phone
 
 > [!WARNING]
-> Over USB, the command sends vendor-specific requests to the device that you name, and resets the phone that is in accessory mode after a failed session. Check the ID first, and connect one phone only.
+> Over USB, the command sends vendor-specific requests to the device that you name, and resets a phone that is in accessory mode, at its start and after a failed session. Check the ID first, and connect one phone only.
 
 1. [Find the USB ID](usb-setup.md#find-the-usb-id-of-the-phone) and [allow access](usb-setup.md#allow-access-to-the-phone).
 2. Run the application with your files and the ID:
@@ -206,11 +206,11 @@ Events go to standard output, failures to standard error. No key, message conten
 | `Unhandled ...` | The phone sent a message that the application does not handle |
 | `...; starting a new session` | The window fell behind or could not decode the stream (standard error) |
 | `link lost: ...` | The connection failed |
-| `cannot reset the phone: ...` | The USB reset after a failed session did not work. The application still tries to connect |
+| `cannot reset the phone: ...` | The USB reset did not work. The application still tries to connect |
 | `cannot connect: ...` | No connection; the reason follows |
 | `connecting again in ...` | The pause before the next attempt. It grows from **0.5 to 5 seconds** until a session starts |
 
-The application ends when you press Enter or close the window, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than **20 seconds** after a failed session. If its standard input is closed, only killing the process ends it.
+The application ends when you press Enter or close the window, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than **20 seconds** at the start and after a failed session. If its standard input is closed, only killing the process ends it.
 
 ## Errors
 

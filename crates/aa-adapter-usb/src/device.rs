@@ -37,6 +37,9 @@ const ACCESSORY_INTERFACE: u8 = 0;
 /// Pause between two looks at the bus. Project default: short for a person,
 /// long enough to keep the load low.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// Longest wait to see a dropped accessory leave the list. Project default:
+/// long enough for the operating system to notice.
+const SETTLE_TIME: Duration = Duration::from_secs(1);
 /// Time limit of one control request. Same value as the Linux kernel's
 /// `USB_CTRL_GET_TIMEOUT` (`include/linux/usb.h`).
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -319,12 +322,18 @@ pub fn open_accessory(
 }
 
 /// Resets the phone that is in accessory mode, if there is one, to clear a
-/// link whose session failed. Call it between dropping the old link and
+/// link whose session failed or that
+/// an earlier run left open. Call it between dropping the old link and
 /// [`open_accessory`].
 ///
-/// A reset device can be gone for a moment. So this waits until an accessory
-/// is listed again, or until `timeout` passes, as when the phone comes back in
-/// its normal mode. Both are a success.
+/// A reset device can be gone for a moment. So this waits until one of these,
+/// each a success:
+///
+/// - an accessory is listed after none was, or after one second, for a device
+///   that left and returned unseen or never left;
+/// - no accessory is listed and a device appears that was not there before,
+///   which is taken to be the phone in its normal mode;
+/// - `timeout` passes.
 ///
 /// Input that was already on the way can still arrive on the new link.
 ///
@@ -339,7 +348,8 @@ pub fn open_accessory(
 ///
 /// # Errors
 ///
-/// Those of [`Bus::devices`] and [`Bus::reset`].
+/// Those of [`Bus::devices`] and [`Bus::reset`], except that a reset that ends
+/// because the device is gone is a success.
 ///
 /// # Examples
 ///
@@ -353,14 +363,30 @@ pub fn open_accessory(
 ///
 /// Satisfies: F-07, DS-04
 pub fn recover_accessory(bus: &impl Bus, timeout: Duration) -> Result<(), AoaError> {
-    let Some(accessory) = find_accessory(&bus.devices()?) else {
+    let before = bus.devices()?;
+    let Some(accessory) = find_accessory(&before) else {
         return Ok(());
     };
-    bus.reset(accessory)?;
+    match bus.reset(accessory) {
+        // The device can leave the bus before the call returns, which is the
+        // restart that was asked for.
+        Ok(()) | Err(AoaError::Transport(TransportError::Closed) | AoaError::NoDevice) => {}
+        Err(error) => return Err(error),
+    }
+    // The device can also leave a moment after the call, so its entry counts
+    // as its return only once it was gone, or after a while.
+    let mut left_bus = false;
     let start = Instant::now();
     loop {
-        if find_accessory(&bus.devices()?).is_some() {
-            return Ok(());
+        let devices = bus.devices()?;
+        match find_accessory(&devices) {
+            // A device that was not there is taken to be the phone, back in
+            // its normal mode.
+            None if devices.iter().any(|id| !before.contains(id)) => return Ok(()),
+            None => left_bus = true,
+            // Never seen gone, it may have left and returned between two looks.
+            Some(_) if left_bus || start.elapsed() >= SETTLE_TIME => return Ok(()),
+            Some(_) => {}
         }
         let Some(left) = remaining(start, timeout) else {
             return Ok(());

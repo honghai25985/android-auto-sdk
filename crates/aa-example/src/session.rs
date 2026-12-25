@@ -277,7 +277,7 @@ impl Host for App {
     type Error = String;
 
     /// Connects over TCP, or switches the phone to accessory mode and opens
-    /// it, resetting it first after a failure. A reset that fails is printed,
+    /// it, resetting it first at the start and after a failure. A reset that fails is printed,
     /// and the phone is opened all the same.
     ///
     /// # Errors
