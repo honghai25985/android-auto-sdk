@@ -21,7 +21,7 @@ use std::fmt;
 /// `Send`, so that an [`Engine`](crate::Engine) can move between threads.
 /// Calls need `&mut self`.
 ///
-/// Satisfies: F-05, DS-09
+/// Satisfies: F-05, F-18, DS-09
 // Dependency injection: tests swap TLS, and the core stays free of rustls.
 pub trait Tls: Send {
     /// Takes TLS bytes from the phone, handshake or encrypted records, and
@@ -66,7 +66,7 @@ pub trait Tls: Send {
 /// assert_eq!(error.to_string(), "TLS failed: bad record");
 /// ```
 ///
-/// Satisfies: F-05, DS-09
+/// Satisfies: F-05, F-18, DS-09
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TlsError {
     /// Description for a person. Must hold no key or payload bytes, so that it

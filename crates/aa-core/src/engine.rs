@@ -188,7 +188,7 @@ impl std::error::Error for SendError {}
 
 /// Why a session ended. Holds no payload bytes.
 ///
-/// Satisfies: F-04, F-05, DS-09
+/// Satisfies: F-04, F-05, F-18, DS-09
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CloseReason {

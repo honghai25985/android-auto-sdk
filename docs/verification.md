@@ -134,7 +134,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 |---|---|---|---|
 | <a id="tc-900"></a>TC-900 | Connect a real phone over USB and run Android Open Accessory (AOA) setup. The phone enters accessory mode. | F-01 | pass |
 | <a id="tc-901"></a>TC-901 | With a real phone in a running session, unplug the USB cable and plug it in again. The session ends and a new one starts. | F-07 | pass |
-| <a id="tc-902"></a>TC-902 | Run `aa-example run` against a real phone over USB, with a certificate the phone's Android Auto app does not trust, until it is stopped. | F-01, F-02, F-07 | pass |
+| <a id="tc-902"></a>TC-902 | Run `aa-example run` against a real phone over USB, with a certificate the phone's Android Auto app does not trust, until it is stopped. | F-01, F-02, F-07, F-18 | pass |
 | <a id="tc-903"></a>TC-903 | In the same run, confirm that the session does not authenticate and still ends cleanly, because the phone's Android Auto app does not trust the certificate used. | F-18 | pass |
 | <a id="tc-904"></a>TC-904 | Run `aa-example run` against a real phone over USB, with a certificate the phone's Android Auto app trusts, until it is stopped. | F-05, F-07 | pass |
 
