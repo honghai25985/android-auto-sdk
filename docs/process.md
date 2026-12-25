@@ -130,7 +130,7 @@ Rules for the sources:
 - All `.rs` files under `crates/` and `fuzz/` are read, except build output. Fenced examples and HTML comments are ignored.
 - Results are `pass`, `fail` or `not run`. Evidence counts only if every row of the requirement has `pass`.
 
-The matrix has the columns Requirement, Design, Code, Test case or evidence, and Status. Code and test links point to the file and line of the Rust item. The link text is the item path, such as `aa_core::Engine::receive`.
+The matrix has the columns Requirement, Design, Code, Test case or evidence, and Status. Code and test links point to the file and line of the Rust item. The link text is the item path, such as `aa_core::Engine::receive`; it starts with the package name from the manifest.
 
 ## Traceability tool
 

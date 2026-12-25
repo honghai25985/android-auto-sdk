@@ -878,3 +878,27 @@ fn partly_covered_requirements_are_marked() {
         );
     }
 }
+
+/// Items are listed under the name of the package, not of its directory.
+///
+/// Test case: PT-028
+/// Verifies: P-06
+#[test]
+fn items_are_listed_under_the_package_name() {
+    let tree = Tree::new("package-name");
+    tree.write("docs/requirements.md", REQUIREMENTS);
+    tree.verification("", "", "none");
+    tree.write(
+        "crates/folder/Cargo.toml",
+        "[lib]\nname = \"not-this\"\n\n[package]\nversion = \"1.0.0\"\nname = \"real-name\" # own\n",
+    );
+    tree.write(
+        "crates/folder/src/lib.rs",
+        "/// Does it.\n///\n/// Satisfies: F-01\npub fn act() {}\n",
+    );
+    assert!(
+        tree.row("F-01").contains("`real_name::act`"),
+        "{}",
+        tree.row("F-01")
+    );
+}
