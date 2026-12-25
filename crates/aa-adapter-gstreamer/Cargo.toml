@@ -1,0 +1,33 @@
+# Purpose:     Manifest of the GStreamer adapter.
+# Responsibilities: package data, the optional GStreamer dependencies and lint
+#              inheritance.
+# Does not own: the interfaces it implements (see aa-platform).
+# Dependencies: aa-core, aa-platform; GStreamer 1.22 or later with the
+#              `gstreamer` feature.
+# Consumer:    cargo.
+# Constraints: the `gstreamer` feature needs the GStreamer development
+#              packages, so it is off by default and ARM64 cross-builds need
+#              none.
+# Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[package]
+name = "aa-adapter-gstreamer"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Builds the video window. Without it the crate holds only the touch tracking.
+gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
+
+[dependencies]
+aa-core = { path = "../aa-core" }
+aa-platform = { path = "../aa-platform" }
+# Bindings to GStreamer. License: MIT OR Apache-2.0.
+gstreamer = { version = "0.25", optional = true, features = ["v1_22"] }
+gstreamer-app = { version = "0.25", optional = true }
+gstreamer-video = { version = "0.25", optional = true, features = ["v1_22"] }
+
+[lints]
+workspace = true

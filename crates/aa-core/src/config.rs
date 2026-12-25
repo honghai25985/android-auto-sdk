@@ -1,8 +1,9 @@
 //! What the head unit tells the phone about itself.
 //!
-//! Responsibilities: the identity strings and the services the caller offers.
+//! Responsibilities: the identity strings, the services the caller offers and
+//! what each service tells the phone about itself.
 //!
-//! Does not own: encoding them (see the engine) or implementing a service.
+//! Does not own: encoding them or running the services (see the engine).
 //!
 //! Dependencies: the standard library only.
 //!
@@ -17,7 +18,8 @@ const DEFAULT_MODEL_YEAR: &str = "2026";
 /// Default vehicle identifier and software build, which carry no information.
 const DEFAULT_NUMBER: &str = "1";
 
-/// A service that the caller implements and offers to the phone.
+/// A service that the head unit offers to the phone. Its `kind` says whether
+/// the engine or the caller runs its protocol.
 ///
 /// Plain data: `Copy`, `Send` and `Sync`.
 ///
@@ -36,16 +38,176 @@ const DEFAULT_NUMBER: &str = "1";
 pub struct Service {
     /// Number of the service and of its channel, not 0.
     pub id: u8,
+    /// What the service does.
+    pub kind: ServiceKind,
 }
 
 impl Service {
-    /// Returns the service with number `id`. An `id` of 0, the control
+    /// Returns the service with number `id` whose protocol the caller runs:
+    /// its messages reach the caller unchanged. An `id` of 0, the control
     /// channel, is not advertised.
     ///
     /// Satisfies: F-06
     #[must_use]
     pub fn new(id: u8) -> Self {
-        Self { id }
+        Self {
+            id,
+            kind: ServiceKind::Opaque,
+        }
+    }
+
+    /// Returns a video output of `config` with number `id`. The engine runs
+    /// its protocol.
+    ///
+    /// Satisfies: F-08, F-06
+    #[must_use]
+    pub fn video(id: u8, config: VideoConfig) -> Self {
+        Self {
+            id,
+            kind: ServiceKind::Video(config),
+        }
+    }
+}
+
+impl Service {
+    /// Returns a touchscreen of `width` by `height` pixels, both above 0, with
+    /// number `id`. Give it the size of the video, so that the phone maps a
+    /// touch to what it shows. The engine runs its protocol.
+    ///
+    /// Satisfies: F-09, F-06
+    #[must_use]
+    pub fn touch(id: u8, width: u16, height: u16) -> Self {
+        Self {
+            id,
+            kind: ServiceKind::Touch(TouchConfig { width, height }),
+        }
+    }
+
+    /// Returns the sensor service with number `id`, which gives the phone the
+    /// driving status and night mode. The engine runs its protocol; set the
+    /// values with [`Engine::set_driving_restricted`](crate::Engine::set_driving_restricted)
+    /// and [`Engine::set_night_mode`](crate::Engine::set_night_mode).
+    ///
+    /// Satisfies: F-10, F-06
+    #[must_use]
+    pub fn sensors(id: u8) -> Self {
+        Self {
+            id,
+            kind: ServiceKind::Sensors,
+        }
+    }
+}
+
+/// Size of a touchscreen, in pixels.
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// Satisfies: F-09
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TouchConfig {
+    /// Width, in pixels.
+    pub width: u16,
+    /// Height, in pixels.
+    pub height: u16,
+}
+
+/// What a [`Service`] does, and so who runs its protocol.
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// Satisfies: F-06, F-08
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ServiceKind {
+    /// The caller runs it; it has no descriptor.
+    Opaque,
+    /// Video output.
+    Video(VideoConfig),
+    /// Touch input.
+    Touch(TouchConfig),
+    /// Driving status and night mode.
+    Sensors,
+}
+
+/// Size of the video the phone is asked for.
+///
+/// Satisfies: F-08
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Resolution {
+    /// 800 by 480 pixels.
+    R800x480,
+    /// 1280 by 720 pixels.
+    R1280x720,
+    /// 1920 by 1080 pixels.
+    R1920x1080,
+}
+
+impl Resolution {
+    /// Returns width and height, in pixels.
+    ///
+    /// Satisfies: F-08, F-09
+    #[must_use]
+    pub fn size(self) -> (u16, u16) {
+        match self {
+            Self::R800x480 => (800, 480),
+            Self::R1280x720 => (1280, 720),
+            Self::R1920x1080 => (1920, 1080),
+        }
+    }
+}
+
+/// Frames per second of the video the phone is asked for.
+///
+/// Satisfies: F-08
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FrameRate {
+    /// 30 frames per second.
+    Fps30,
+    /// 60 frames per second.
+    Fps60,
+}
+
+/// The video that a head unit asks for. The codec is H.264 baseline.
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// # Examples
+///
+/// ```
+/// use aa_core::{FrameRate, Resolution, VideoConfig};
+///
+/// let video = VideoConfig::new(Resolution::R800x480, FrameRate::Fps30, 140);
+/// assert_eq!(video.resolution.size(), (800, 480));
+/// ```
+///
+/// Satisfies: F-08, DS-10
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VideoConfig {
+    /// Size of the video.
+    pub resolution: Resolution,
+    /// Frames per second.
+    pub frame_rate: FrameRate,
+    /// Pixel density of the display, in dots per inch; the phone sizes its
+    /// user interface by it.
+    pub density_dpi: u16,
+}
+
+impl VideoConfig {
+    /// Returns a video of `resolution` at `frame_rate` for a display of
+    /// `density_dpi` dots per inch.
+    ///
+    /// Satisfies: F-08
+    #[must_use]
+    pub fn new(resolution: Resolution, frame_rate: FrameRate, density_dpi: u16) -> Self {
+        Self {
+            resolution,
+            frame_rate,
+            density_dpi,
+        }
     }
 }
 

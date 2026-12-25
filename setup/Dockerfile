@@ -11,11 +11,14 @@
 
 FROM debian:13
 
-# libc6-dev-arm64-cross is what the ARM64 compiler needs to build C code.
+# libc6-dev-arm64-cross is what the ARM64 compiler needs to build C code. The
+# GStreamer packages build the video adapter and run its tests.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential ca-certificates gcc-aarch64-linux-gnu git \
       libc6-dev-arm64-cross rustup \
+      pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-x \
  && rm -rf /var/lib/apt/lists/*
 
 # The container runs as any user ID. Such a user has no home directory and must

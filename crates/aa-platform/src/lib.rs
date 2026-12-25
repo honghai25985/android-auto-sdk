@@ -1,19 +1,203 @@
 //! `aa-platform`: the interfaces that platform adapters implement.
 //!
-//! Responsibilities: the byte transport traits and their error, shared by the
-//! adapters. Implemented by `aa-adapter-tcp` and `aa-adapter-usb`.
+//! Responsibilities: the byte transport traits and their error, implemented by
+//! `aa-adapter-tcp` and `aa-adapter-usb`, and the video output and touch
+//! source traits, implemented by `aa-adapter-gstreamer`.
 //!
 //! Does not own: any I/O, protocol parsing or reconnection policy.
 //!
-//! Dependencies: the standard library only.
+//! Dependencies: `aa-core`, for the touch types.
 //!
-//! Constraints: blocking calls with timeouts; no async runtime; no `unsafe`.
+//! Constraints: transport calls block with timeouts, video and touch calls do
+//! not block; no async runtime; no `unsafe`.
 
 #![forbid(unsafe_code)]
 
 use std::fmt;
 use std::io;
 use std::time::Duration;
+
+use aa_core::{TouchAction, TouchPointer};
+
+/// One change of the touchscreen, ready for
+/// [`Engine::send_touch`](aa_core::Engine::send_touch).
+///
+/// Plain data that owns its pointers; `Send` and `Sync`.
+///
+/// # Examples
+///
+/// ```
+/// use aa_core::{TouchAction, TouchPointer};
+/// use aa_platform::TouchSample;
+///
+/// let tap = TouchSample::new(TouchAction::Down, 0, vec![TouchPointer::new(0, 4, 2)]);
+/// assert_eq!(tap.pointers.len(), 1);
+/// ```
+///
+/// Satisfies: F-09, DS-11
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TouchSample {
+    /// What happened.
+    pub action: TouchAction,
+    /// Which of the pointers it happened to.
+    pub action_index: usize,
+    /// Every finger on the screen, in pixels of the video.
+    pub pointers: Vec<TouchPointer>,
+}
+
+impl TouchSample {
+    /// Returns the change `action` of pointer `action_index` of `pointers`.
+    ///
+    /// Satisfies: F-09
+    #[must_use]
+    pub fn new(action: TouchAction, action_index: usize, pointers: Vec<TouchPointer>) -> Self {
+        Self {
+            action,
+            action_index,
+            pointers,
+        }
+    }
+}
+
+/// Why a [`VideoOutput`] did not take data.
+///
+/// `Send` and `Sync`; holds no video.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::VideoError;
+///
+/// let closed = VideoError::Closed("no window".to_owned());
+/// assert_eq!(closed.to_string(), "the video output ended: no window");
+/// ```
+///
+/// Satisfies: F-08, DS-11
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VideoError {
+    /// The output is too far behind; the data was dropped. The stream cannot
+    /// continue without it, so it has to be started again.
+    Full,
+    /// The stream could not be decoded or shown. The output works again after
+    /// a restart.
+    Stream(String),
+    /// The output ended, such as by a closed window, and takes no more data.
+    Closed(String),
+}
+
+impl fmt::Display for VideoError {
+    /// Writes the reason.
+    ///
+    /// # Errors
+    ///
+    /// Those of the formatter.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Full => f.write_str("the video output is too far behind"),
+            Self::Stream(reason) => write!(f, "the video stream failed: {reason}"),
+            Self::Closed(reason) => write!(f, "the video output ended: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for VideoError {}
+
+/// Shows encoded video, H.264 with start codes.
+///
+/// No method blocks on the video. Calls need `&mut self`; `Send` and `Sync`
+/// are not required.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{VideoError, VideoOutput};
+///
+/// /// Counts the bytes of the stream.
+/// struct Counter(usize);
+///
+/// impl VideoOutput for Counter {
+///     fn restart(&mut self) -> Result<(), VideoError> {
+///         self.0 = 0;
+///         Ok(())
+///     }
+///
+///     fn push(&mut self, data: &[u8], _: Option<u64>) -> Result<(), VideoError> {
+///         self.0 += data.len();
+///         Ok(())
+///     }
+///
+///     fn check(&mut self) -> Result<(), VideoError> {
+///         Ok(())
+///     }
+/// }
+///
+/// let mut output = Counter(0);
+/// output.push(&[0, 0, 0, 1], None)?;
+/// assert_eq!(output.0, 4);
+/// # Ok::<(), VideoError>(())
+/// ```
+///
+/// Satisfies: F-08, DS-11
+pub trait VideoOutput {
+    /// Forgets what was pushed and waits for a new stream.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::Closed`] if the output cannot start again.
+    fn restart(&mut self) -> Result<(), VideoError>;
+
+    /// Takes a copy of `data`, the next piece of the stream. `timestamp_us` is
+    /// the phone's time of it, or `None` for codec configuration.
+    ///
+    /// # Errors
+    ///
+    /// See [`VideoError`].
+    fn push(&mut self, data: &[u8], timestamp_us: Option<u64>) -> Result<(), VideoError>;
+
+    /// Says whether the output still works, so that an end, such as a closed
+    /// window, is noticed while no data arrives.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::Closed`] from the end on, and [`VideoError::Stream`]
+    /// once for a failed stream, which a restart clears.
+    fn check(&mut self) -> Result<(), VideoError>;
+}
+
+/// Gives the touches of the user on the video.
+///
+/// Calls need `&mut self`; `Send` and `Sync` are not required.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{TouchSample, TouchSource};
+///
+/// /// A screen that nobody touches.
+/// struct Untouched;
+///
+/// impl TouchSource for Untouched {
+///     fn poll_touch(&mut self) -> Option<TouchSample> {
+///         None
+///     }
+///
+///     fn reset_touch(&mut self) {}
+/// }
+///
+/// assert_eq!(Untouched.poll_touch(), None);
+/// ```
+///
+/// Satisfies: F-09, DS-11
+pub trait TouchSource {
+    /// Returns the oldest change that waits, or `None`. Never blocks.
+    fn poll_touch(&mut self) -> Option<TouchSample>;
+
+    /// Forgets the fingers that are down and the changes that wait, for a new
+    /// session, which has seen none of them.
+    fn reset_touch(&mut self);
+}
 
 /// Receiving half of a connected byte link.
 ///

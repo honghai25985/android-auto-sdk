@@ -2,7 +2,7 @@
 //! fake phone, from the version request to the goodbye.
 //!
 //! Responsibilities: discovery, a channel, messages both ways, ping, goodbye,
-//! a silent phone and what the phone refuses.
+//! a silent phone, video and touch, and what the phone refuses.
 //!
 //! Does not own: the session start on its own (see `session.rs`), a transport
 //! or a real phone.
@@ -14,7 +14,10 @@
 
 use std::time::{Duration, Instant};
 
-use aa_core::{CloseReason, CoreError, Engine, Event, HeadUnit, Limits, Service};
+use aa_core::{
+    CloseReason, CoreError, Engine, Event, FrameRate, HeadUnit, Limits, Resolution, Service,
+    TouchAction, TouchPointer, VideoConfig,
+};
 use aa_fake_phone::{FakeError, FakePhone, Script};
 use aa_tls::TlsClient;
 use rcgen::generate_simple_self_signed;
@@ -22,6 +25,12 @@ use rcgen::generate_simple_self_signed;
 /// Returns an engine with the service 3 that started at `start`, and a phone
 /// that accepts its certificate.
 fn pair(script: Script, start: Instant) -> (Engine, FakePhone) {
+    pair_with(script, start, vec![Service::new(3)])
+}
+
+/// Returns an engine with `services` that started at `start`, and a phone that
+/// accepts its certificate.
+fn pair_with(script: Script, start: Instant, services: Vec<Service>) -> (Engine, FakePhone) {
     let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
     let client = TlsClient::new(
         own.cert.pem().as_bytes(),
@@ -29,7 +38,7 @@ fn pair(script: Script, start: Instant) -> (Engine, FakePhone) {
     )
     .expect("credentials");
     let mut head_unit = HeadUnit::default();
-    head_unit.services = vec![Service::new(3)];
+    head_unit.services = services;
     let tls = client.connect().expect("connect");
     let engine = Engine::new(Limits::default(), head_unit, tls, start);
     let phone = FakePhone::new(own.cert.der().to_vec(), script).expect("phone");
@@ -190,4 +199,50 @@ fn phone_refuses_wrong_frames() {
             channel: 0
         }))
     );
+}
+
+/// Video arrives and a touch goes back, over real TLS.
+///
+/// Test case: TC-191
+/// Verifies: F-08, F-09, I-05
+#[test]
+fn video_and_touch_cross_a_whole_session() {
+    let start = Instant::now();
+    let video = VideoConfig::new(Resolution::R800x480, FrameRate::Fps30, 140);
+    let services = vec![Service::video(2, video), Service::touch(3, 800, 480)];
+    let (mut engine, mut phone) = pair_with(Script::Normal, start, services);
+    pump(&mut engine, &mut phone, start);
+    phone.open_channel(2).expect("open video");
+    phone.open_channel(3).expect("open touch");
+    pump(&mut engine, &mut phone, start);
+    phone.received();
+
+    phone.send(2, 0x8000, &[0x08, 0x03]).expect("setup");
+    phone
+        .send(2, 0x8001, &[0x08, 0x01, 0x10, 0x00])
+        .expect("start");
+    phone
+        .send(2, 0, &[0, 0, 0, 0, 0, 0, 0, 9, 0xAB])
+        .expect("data");
+    assert_eq!(
+        pump(&mut engine, &mut phone, start),
+        [
+            Event::VideoStarted { channel: 2 },
+            Event::VideoData {
+                channel: 2,
+                timestamp_us: Some(9),
+                data: vec![0xAB]
+            },
+        ]
+    );
+    assert!(matches!(
+        phone.received().as_slice(),
+        [(2, 0x8003, _), (2, 0x8008, _)]
+    ));
+
+    engine
+        .send_touch(TouchAction::Down, 0, &[TouchPointer::new(0, 1, 2)], start)
+        .expect("touch");
+    pump(&mut engine, &mut phone, start);
+    assert!(matches!(phone.received().as_slice(), [(3, 0x8001, _)]));
 }

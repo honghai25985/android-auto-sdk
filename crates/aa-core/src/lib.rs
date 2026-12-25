@@ -3,7 +3,8 @@
 //! Responsibilities: protocol logic that is independent of OS, `SoC`,
 //! transport and GUI. So far: an [`Engine`] that starts a session (version,
 //! TLS handshake through [`Tls`], authentication complete, service discovery
-//! of a [`HeadUnit`], its channels, ping and goodbye) within [`Limits`], and
+//! of a [`HeadUnit`], its channels, ping and goodbye) within [`Limits`], runs
+//! the video, touch and sensor services, and does
 //! framing and reassembly in [`wire`].
 //!
 //! Does not own: I/O, transports, decoding, rendering or hardware policy.
@@ -25,8 +26,8 @@ mod transmit;
 
 pub mod wire;
 
-pub use config::{HeadUnit, Service};
-pub use engine::{CloseReason, Engine, Event, SendError};
+pub use config::{FrameRate, HeadUnit, Resolution, Service, ServiceKind, TouchConfig, VideoConfig};
+pub use engine::{CloseReason, Engine, Event, SendError, TouchAction, TouchPointer};
 pub use error::CoreError;
 pub use limits::Limits;
 pub use tls::{Tls, TlsError};

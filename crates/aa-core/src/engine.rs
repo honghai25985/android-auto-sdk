@@ -6,16 +6,21 @@
 //!
 //! Does not own: I/O, the transport, reading a clock, cryptography (see
 //! [`Tls`]), the send queue (`transmit`), the deadlines (`liveness`) or the
-//! services themselves.
+//! protocols of the services (the `services` and `controls` submodules).
 //!
 //! Dependencies: the `wire`, `tls`, `limits`, `config`, `messages`,
-//! `transmit`, `liveness` and `error` modules.
+//! `transmit`, `liveness`, `error`, `services` and `controls` modules.
 //!
 //! Constraints: no I/O and no operating system calls; single-threaded state.
 //!
 //! Protocol sources, unverified by this project: LIVI at `85a9bd2`
 //! (`native/crates/livi-aa/src/session.rs` and `consts.rs`,
 //! `livi-aa-proto/proto/control.proto`) and aasdk at `046b3b3`.
+
+mod controls;
+mod services;
+
+pub use controls::{TouchAction, TouchPointer};
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
@@ -26,7 +31,7 @@ use prost::Message as _;
 use crate::liveness::Liveness;
 use crate::messages::{
     ByeByeRequest, ByeByeResponse, ChannelOpenRequest, ChannelOpenResponse, PingRequest,
-    PingResponse, ServiceDiscoveryResponse, ServiceEntry,
+    PingResponse, ServiceDiscoveryResponse,
 };
 use crate::transmit::SendQueue;
 use crate::wire::{Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, Frame, FrameDecoder, Message};
@@ -74,10 +79,10 @@ const AUTH_OK: [u8; 2] = [0x08, 0x00];
 
 /// Something the engine reports. Owns its data.
 ///
-/// `Debug` prints the length of a message body, never its bytes, so that a
-/// log of events holds no audio, video or personal data.
+/// `Debug` prints the length of a message body or of video data, never its
+/// bytes, so that a log of events holds no audio, video or personal data.
 ///
-/// Satisfies: F-03, F-04, F-05, Q-04, DS-09
+/// Satisfies: F-03, F-04, F-05, Q-04, DS-09, F-08, DS-10
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event {
@@ -97,7 +102,7 @@ pub enum Event {
         /// Number of the channel and of the service.
         channel: u8,
     },
-    /// A message for the service of an open channel.
+    /// A message for the service of an open channel that the caller runs.
     Message {
         /// Channel it arrived on.
         channel: u8,
@@ -105,6 +110,36 @@ pub enum Event {
         id: u16,
         /// Bytes after the ID, untrusted.
         body: Vec<u8>,
+    },
+    /// The phone started the video stream. A repeated start is not reported.
+    VideoStarted {
+        /// Channel of the video service.
+        channel: u8,
+    },
+    /// Encoded video, H.264 with start codes as the phone sent it (unverified).
+    VideoData {
+        /// Channel of the video service.
+        channel: u8,
+        /// Time the phone gave the data, in microseconds on its own clock, or
+        /// `None` for codec configuration.
+        timestamp_us: Option<u64>,
+        /// The data, untrusted.
+        data: Vec<u8>,
+    },
+    /// The phone stopped the video stream. Reported once for each
+    /// [`VideoStarted`](Self::VideoStarted) while the session lasts;
+    /// [`Closed`](Self::Closed) also ends a running stream.
+    VideoStopped {
+        /// Channel of the video service.
+        channel: u8,
+    },
+    /// The phone asked who shows the screen. The engine has answered that the
+    /// phone does.
+    VideoFocusRequested {
+        /// Channel of the video service.
+        channel: u8,
+        /// Whether the phone asked for the head unit's own screen.
+        native: bool,
     },
     /// A message that the engine does not handle yet was ignored.
     Unhandled {
@@ -146,6 +181,29 @@ impl fmt::Debug for Event {
                 .field("id", id)
                 .field("len", &body.len())
                 .finish(),
+            Self::VideoStarted { channel } => f
+                .debug_struct("VideoStarted")
+                .field("channel", channel)
+                .finish(),
+            Self::VideoData {
+                channel,
+                timestamp_us,
+                data,
+            } => f
+                .debug_struct("VideoData")
+                .field("channel", channel)
+                .field("timestamp_us", timestamp_us)
+                .field("len", &data.len())
+                .finish(),
+            Self::VideoStopped { channel } => f
+                .debug_struct("VideoStopped")
+                .field("channel", channel)
+                .finish(),
+            Self::VideoFocusRequested { channel, native } => f
+                .debug_struct("VideoFocusRequested")
+                .field("channel", channel)
+                .field("native", native)
+                .finish(),
             Self::Unhandled { channel, id, len } => f
                 .debug_struct("Unhandled")
                 .field("channel", channel)
@@ -157,14 +215,18 @@ impl fmt::Debug for Event {
     }
 }
 
-/// Why [`Engine::send_message`] did not queue a message.
+/// Why [`Engine::send_message`] or [`Engine::send_touch`] did not queue a
+/// message.
 ///
-/// Satisfies: F-03, DS-09
+/// Satisfies: F-03, F-09, DS-09, DS-10
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SendError {
     /// The phone has not opened the channel.
     ChannelNotOpen,
+    /// The touch has no pointer or too many, names none of them as the one
+    /// that changed, or lies outside the advertised size.
+    InvalidTouch,
     /// The session ended, possibly because of this message (see the last
     /// [`Event::Closed`]), or is ending with a goodbye.
     Closed,
@@ -179,6 +241,7 @@ impl fmt::Display for SendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ChannelNotOpen => "the channel is not open",
+            Self::InvalidTouch => "the touch is not valid",
             Self::Closed => "the session is closed",
         })
     }
@@ -308,10 +371,14 @@ pub struct Engine {
     liveness: Liveness,
     /// Events that wait to be polled.
     events: VecDeque<Event>,
-    /// Sum of the message body lengths in `events`.
+    /// Sum of the message body and video data lengths in `events`.
     event_bytes: usize,
     /// The channels that the phone opened.
     open_channels: BTreeSet<u8>,
+    /// What the services that the engine runs remember.
+    services: services::State,
+    /// When the session started; input times count from it.
+    started: Instant,
 }
 
 impl Engine {
@@ -337,6 +404,8 @@ impl Engine {
             events: VecDeque::new(),
             event_bytes: 0,
             open_channels: BTreeSet::new(),
+            services: services::State::default(),
+            started: now,
         };
         let mut version = VERSION_MAJOR.to_be_bytes().to_vec();
         version.extend_from_slice(&VERSION_MINOR.to_be_bytes());
@@ -447,9 +516,7 @@ impl Engine {
     /// Satisfies: F-05, DS-09
     pub fn poll_event(&mut self) -> Option<Event> {
         let event = self.events.pop_front()?;
-        if let Event::Message { body, .. } = &event {
-            self.event_bytes -= body.len();
-        }
+        self.event_bytes -= held_bytes(&event);
         Some(event)
     }
 
@@ -611,6 +678,7 @@ impl Engine {
         }
         self.liveness
             .use_settings(body.get(6..).unwrap_or_default());
+        self.services.phone_major = major;
         self.state = State::Handshake;
         self.send_tls_output()?;
         // Last, because a full queue closes the session and nothing may be
@@ -738,10 +806,7 @@ impl Engine {
                 self.ignore(channel, id, body.len());
                 Ok(())
             }
-            (true, false, _) => {
-                self.report(Event::Message { channel, id, body });
-                Ok(())
-            }
+            (true, false, _) => self.on_service_message(channel, id, body),
         }
     }
 
@@ -806,10 +871,7 @@ impl Engine {
 
     /// Queues `event`, or closes the session if the queue is full.
     fn report(&mut self, event: Event) {
-        let bytes = match &event {
-            Event::Message { body, .. } => body.len(),
-            _ => 0,
-        };
+        let bytes = held_bytes(&event);
         let free = self.limits.max_pending_event_bytes - self.event_bytes;
         if self.events.len() >= self.limits.max_pending_events || bytes > free {
             self.close(CloseReason::Overflow);
@@ -860,6 +922,15 @@ impl Engine {
     }
 }
 
+/// Returns the bytes of phone data that `event` holds.
+fn held_bytes(event: &Event) -> usize {
+    match event {
+        Event::Message { body, .. } => body.len(),
+        Event::VideoData { data, .. } => data.len(),
+        _ => 0,
+    }
+}
+
 /// Returns the discovery response of `head_unit`.
 fn discovery_response(head_unit: &HeadUnit) -> ServiceDiscoveryResponse {
     let text = |value: &str| (!value.is_empty()).then(|| value.to_owned());
@@ -869,9 +940,7 @@ fn discovery_response(head_unit: &HeadUnit) -> ServiceDiscoveryResponse {
         .services
         .iter()
         .filter(|service| seen.insert(service.id))
-        .map(|service| ServiceEntry {
-            id: i32::from(service.id),
-        })
+        .map(|service| services::entry(*service))
         .collect();
     ServiceDiscoveryResponse {
         services,

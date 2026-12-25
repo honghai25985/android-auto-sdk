@@ -26,7 +26,8 @@ use session::{Link, Settings, USB_TIMEOUT, run_command};
 
 /// Shown when the command line is not understood.
 const USAGE: &str = "usage: aa-example probe --device vvvv:pppp
-       aa-example run --cert <file> --key <file> (--device vvvv:pppp | --tcp ip:port)";
+       aa-example run --cert <file> --key <file> (--device vvvv:pppp | --tcp ip:port)
+                  [--sink <element>]";
 /// Exit status for a wrong command line, as is common for Unix tools.
 const EXIT_USAGE: u8 = 2;
 
@@ -85,9 +86,21 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
         [command, option, phone] if command == "probe" && option == "--device" => {
             id(phone).map(Request::Probe)
         }
-        [command, cert, certificate, key, key_file, link, target]
-            if command == "run" && cert == "--cert" && key == "--key" =>
-        {
+        [
+            command,
+            cert,
+            certificate,
+            key,
+            key_file,
+            link,
+            target,
+            rest @ ..,
+        ] if command == "run" && cert == "--cert" && key == "--key" => {
+            let sink = match rest {
+                [] => None,
+                [option, sink] if option == "--sink" => Some(sink.clone()),
+                _ => return Err(usage()),
+            };
             let link = match link.as_str() {
                 "--device" => Link::Usb(id(target)?),
                 "--tcp" => Link::Tcp(target.parse().map_err(|_| usage())?),
@@ -97,6 +110,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
                 certificate: certificate.into(),
                 key: key_file.into(),
                 link,
+                sink,
             }))
         }
         _ => Err(usage()),
@@ -151,6 +165,7 @@ mod tests {
                 certificate: "c.pem".into(),
                 key: "k.pem".into(),
                 link,
+                sink: None,
             }))
         };
         assert_eq!(
@@ -160,6 +175,11 @@ mod tests {
         assert_eq!(
             parse("run --cert c.pem --key k.pem --tcp 127.0.0.1:5277"),
             run(Link::Tcp(([127, 0, 0, 1], 5277).into()))
+        );
+        let named = parse("run --cert c.pem --key k.pem --device 1234:abcd --sink ximagesink");
+        assert!(
+            matches!(&named, Ok(Request::Run(settings)) if settings.sink.as_deref() == Some("ximagesink")),
+            "{named:?}"
         );
         for bad in [
             "",
@@ -171,6 +191,8 @@ mod tests {
             "run --cert c.pem --key k.pem",
             "run --cert c.pem --key k.pem --tcp localhost",
             "run --cert c.pem --key k.pem --serial 1",
+            "run --cert c.pem --key k.pem --tcp 127.0.0.1:5277 --sink",
+            "run --cert c.pem --key k.pem --tcp 127.0.0.1:5277 --window ximagesink",
             "run --key k.pem --cert c.pem --tcp 127.0.0.1:5277",
         ] {
             assert!(parse(bad).unwrap_err().contains(USAGE), "{bad:?}");

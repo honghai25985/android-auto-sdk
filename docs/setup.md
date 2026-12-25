@@ -19,7 +19,7 @@ This guide prepares a computer to build and test the Android Auto Receiver SDK. 
 ## Assumptions
 
 - The image was built from `debian:13` and used with Docker 29.10.2 on Linux Mint 22.3.
-- The host installation steps ran in an `ubuntu:26.04` container (Ubuntu 26.04.1) as `root`, without `sudo`, on a copy of the repository instead of a clone from GitHub. The versions were `rustup` 1.27.1, Rust 1.94.1, `cargo-deny` 0.22.3 and `aarch64-linux-gnu-gcc` 15.2.0.
+- The host installation steps ran in an `ubuntu:26.04` container (Ubuntu 26.04.1) as `root`, without `sudo`, on a copy of the repository instead of a clone from GitHub. The versions were `rustup` 1.27.1, Rust 1.94.1, `cargo-deny` 0.22.3, `aarch64-linux-gnu-gcc` 15.2.0 and GStreamer 1.28.2. Git in that container needed `safe.directory` for the copied repository, because another user owned it. The video window was not opened there.
 
 ## Use the Docker image
 
@@ -56,11 +56,13 @@ The image does not hold the tools of the [release checks](verification.md#releas
 
 ## Install on the host
 
-1. Install the system packages: Git, the host compiler, the ARM64 cross compiler (it builds ARM64 programs on the x86_64 host) and [rustup](https://rustup.rs), the Rust toolchain manager.
+1. Install the system packages: Git, the host compiler, the ARM64 cross compiler (it builds ARM64 programs on the x86_64 host), GStreamer (the media framework of the video window) and [rustup](https://rustup.rs), the Rust toolchain manager.
 
    ```bash
    sudo apt update
    sudo apt install git build-essential gcc-aarch64-linux-gnu libc6-dev-arm64-cross rustup
+   sudo apt install pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-x
    ```
 
 2. Clone the repository and enter it. Run the next commands in this directory.

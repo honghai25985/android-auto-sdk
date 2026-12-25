@@ -37,6 +37,8 @@ const DISCOVERY: &[u8] = &[0, 0x0B, 0, 3, b'E', 0, 5];
 const GOODBYE: &[u8] = &[0, 0x0B, 0, 5, b'E', 0, 15, 8, 1];
 /// What the head unit answers to it.
 const GOODBYE_ANSWER: &[u8] = &[0, 0x0B, 0, 3, b'E', 0, 16];
+/// Encrypted goodbye response of the phone.
+const GOODBYE_RESPONSE: &[u8] = &[0, 0x0B, 0, 3, b'E', 0, 16];
 /// The goodbye request that the head unit sends itself.
 const OWN_GOODBYE: &[u8] = &[0, 0x0B, 0, 5, b'E', 0, 15, 8, 1];
 /// Most bytes the runner may ask a transport for at once.
@@ -112,9 +114,14 @@ enum Step {
     GoDeaf,
 }
 
-/// The receiving half: plays its steps, then stays quiet. The last field makes
-/// the sending half fail.
-struct Reader(VecDeque<Step>, Arc<AtomicBool>, Arc<AtomicBool>);
+/// The receiving half: plays its steps, then stays quiet. The third field
+/// makes the sending half fail; the fourth records the timeout of every read.
+struct Reader(
+    VecDeque<Step>,
+    Arc<AtomicBool>,
+    Arc<AtomicBool>,
+    Arc<Mutex<Vec<Duration>>>,
+);
 
 impl TransportReader for Reader {
     /// Plays the next step.
@@ -125,6 +132,7 @@ impl TransportReader for Reader {
     /// fail the link, and [`TransportError::Timeout`] when nothing is delivered.
     fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, TransportError> {
         assert!(buf.len() <= MAX_READ, "read of {}", buf.len());
+        self.3.lock().expect("lock").push(timeout);
         match self.0.pop_front() {
             Some(Step::Data(bytes)) => {
                 buf[..bytes.len()].copy_from_slice(bytes);
@@ -180,6 +188,10 @@ struct Script {
     reports: Vec<String>,
     /// Makes `engine` fail.
     no_tls: bool,
+    /// Makes `drive` end the session once the services are advertised.
+    hang_up: bool,
+    /// The timeout of every read.
+    waits: Arc<Mutex<Vec<Duration>>>,
 }
 
 impl Script {
@@ -234,6 +246,7 @@ impl Host for Script {
                 steps.into(),
                 Arc::clone(&self.stop),
                 Arc::clone(&deaf),
+                Arc::clone(&self.waits),
             )),
             writer: Box::new(Writer(written, deaf)),
         })
@@ -257,6 +270,14 @@ impl Host for Script {
             tls,
             now,
         ))
+    }
+
+    /// Says goodbye if `hang_up` is set and the phone knows the services, as a
+    /// host that sends on its own.
+    fn drive(&mut self, engine: &mut Engine, now: Instant) {
+        if self.hang_up && self.count("ServicesAdvertised") > 0 {
+            engine.shutdown(now);
+        }
     }
 
     /// Keeps the report as text.
@@ -525,4 +546,34 @@ fn stop_interrupts_a_pause() {
     assert_eq!(run(&mut host, options, &stop), Ok(()));
     assert!(start.elapsed() < Duration::from_secs(10));
     stopper.join().expect("thread");
+}
+
+/// The host can act on the running engine, and what that queues is sent.
+///
+/// Test case: TC-190
+/// Verifies: F-09
+#[test]
+fn host_can_send_through_the_engine() {
+    let mut host = Script::new([authenticated(&[Step::Quiet, Step::Data(GOODBYE_RESPONSE)])]);
+    host.hang_up = true;
+    assert_eq!(host.run(), Ok(()));
+    let sent = host.sent(0);
+    assert!(
+        sent.windows(OWN_GOODBYE.len()).any(|w| w == OWN_GOODBYE),
+        "{sent:?}"
+    );
+}
+
+/// A session never waits long for input, so that the host can act often.
+///
+/// Test case: TC-192
+/// Verifies: F-09
+#[test]
+fn session_waits_are_short() {
+    let mut host = Script::new([authenticated(&[Step::Quiet, Step::Quiet, Step::Unplug])]);
+    assert_eq!(host.run(), Ok(()));
+    let waits = host.waits.lock().expect("lock");
+    assert!(!waits.is_empty());
+    let longest = waits.iter().max().copied();
+    assert!(longest <= Some(Duration::from_millis(10)), "{longest:?}");
 }

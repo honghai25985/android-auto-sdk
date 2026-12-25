@@ -10,7 +10,7 @@
 
 use std::time::Instant;
 
-use aa_core::{CloseReason, Engine, Event, HeadUnit, Limits, Tls, TlsError};
+use aa_core::{CloseReason, Engine, Event, HeadUnit, Limits, Service, Tls, TlsError};
 
 /// A stand-in for TLS: its first flight is `hello`, the input `mid` is answered
 /// with `more`, `done` ends the handshake, `bad` fails and leaves `alert` to be
@@ -132,4 +132,40 @@ pub fn close_reason(mut engine: Engine, bytes: &[u8]) -> CloseReason {
         Some(Event::Closed(reason)) => reason,
         other => panic!("not closed: {other:?}"),
     }
+}
+
+/// Returns the encrypted frame that carries message `id` with `body` on
+/// `channel`, as [`FakeTls`] reads and writes it.
+#[allow(dead_code, reason = "not used by every test file")]
+pub fn frame(channel: u8, id: u16, body: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(body.len() + 3).expect("one frame");
+    let mut frame = vec![channel, 0x0B];
+    frame.extend_from_slice(&len.to_be_bytes());
+    frame.push(b'E');
+    frame.extend_from_slice(&id.to_be_bytes());
+    frame.extend_from_slice(body);
+    frame
+}
+
+/// Returns an engine that offers `services`, has advertised them and has the
+/// channel of each one open, with its queues emptied.
+#[allow(dead_code, reason = "not used by every test file")]
+pub fn running(limits: Limits, services: Vec<Service>) -> Engine {
+    let mut head_unit = HeadUnit::default();
+    // A channel is opened once, however often its number is listed.
+    let ids: std::collections::BTreeSet<u8> = services.iter().map(|service| service.id).collect();
+    head_unit.services = services;
+    let mut engine = engine_at(limits, head_unit, now());
+    engine.receive(&VERSION_OK, now());
+    engine.receive(&HANDSHAKE_DONE, now());
+    engine.receive(&DISCOVERY_REQUEST, now());
+    for id in ids {
+        let mut open = frame(id, 7, &[0x08, 0x00, 0x10, id]);
+        // The request carries the control flag.
+        open[1] = 0x0F;
+        engine.receive(&open, now());
+    }
+    sent(&mut engine);
+    events(&mut engine);
+    engine
 }

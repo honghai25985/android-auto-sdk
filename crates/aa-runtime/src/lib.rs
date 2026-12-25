@@ -25,6 +25,10 @@ const READ_BYTES: usize = 16 * 1024;
 /// Longest single wait for input, and so the delay before a stop request is
 /// seen. Project default.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// Longest wait for input while a session runs, and so the longest delay
+/// before [`Host::drive`] is called again. Project default, short against the
+/// 150 ms touch-to-display target (T-02).
+const SESSION_WAIT: Duration = Duration::from_millis(10);
 /// Shortest wait for input, so that a deadline that is due cannot make the
 /// loop spin.
 const MIN_WAIT: Duration = Duration::from_millis(1);
@@ -161,6 +165,23 @@ pub trait Host {
     ///
     /// [`TlsError`] if TLS cannot be set up; the runner gives up.
     fn engine(&mut self, now: Instant) -> Result<Engine, TlsError>;
+
+    /// Lets the host act on the running session, such as to send a touch.
+    /// Called on each turn of the session loop, at `now`: at least every
+    /// 10 ms while nothing blocks, and after each read. Should not block,
+    /// because the session waits. What the host queues in `engine` is sent in
+    /// the same turn. The host must leave events, frames and input to the
+    /// runner: a call of [`Engine::poll_event`] hides events from
+    /// [`report`](Self::report), one of [`Engine::poll_transmit`] drops frames
+    /// that the phone needs, and one of [`Engine::receive`] mixes bytes into
+    /// its stream. Each session has a new engine, so state such as
+    /// [`Engine::set_driving_restricted`] must be applied to every one, in
+    /// [`engine`](Self::engine) or here. The default does nothing.
+    ///
+    /// Satisfies: F-09, F-10, DS-09
+    fn drive(&mut self, engine: &mut Engine, now: Instant) {
+        let _ = (engine, now);
+    }
 
     /// Takes note of what happened. Should not block, because the session
     /// waits.
@@ -407,6 +428,8 @@ fn session(
             // Does nothing once a goodbye was sent.
             engine.shutdown(Instant::now());
         }
+        // Before the events, so that a session that this ends is seen now.
+        host.drive(&mut engine, Instant::now());
         let mut closed = None;
         while let Some(event) = engine.poll_event() {
             host.report(Report::Event(&event));
@@ -435,10 +458,10 @@ fn session(
             };
         }
         let now = Instant::now();
-        let wait = engine.next_deadline().map_or(POLL_INTERVAL, |deadline| {
+        let wait = engine.next_deadline().map_or(SESSION_WAIT, |deadline| {
             deadline
                 .saturating_duration_since(now)
-                .clamp(MIN_WAIT, POLL_INTERVAL)
+                .clamp(MIN_WAIT, SESSION_WAIT)
         });
         match link.reader.read(&mut buf, wait) {
             Ok(len) => engine.receive(&buf[..len], Instant::now()),
