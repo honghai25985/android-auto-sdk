@@ -97,7 +97,7 @@ The F-03 status covers framing, fragmentation and reassembly against hand-writte
 
 The `run` command of `aa-example` holds a session with the fake phone over TCP and stops on a line of input.
 
-The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. A whole session, from the version request to the goodbye, also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. The fake phone also serves over TCP, and there the runner starts a new session with real TLS after a disconnect, a broken frame, silence and a goodbye. I-05 covers only that fake phone, not session replay. None of this covers a real phone.
+The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. A whole session, from the version request to the goodbye, also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. The fake phone also serves over TCP, and there the runner starts a new session with real TLS after a disconnect, a broken frame, silence and a goodbye. I-05 covers only that fake phone, not session replay. With a real phone, authentication has not been reached: [TC-903](#tc-903) failed for lack of a certificate the phone trusts.
 
 The F-06 status covers that the discovery response lists only registered services. It does not cover a real service. The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. None of this covers USB or a real phone.
 
@@ -135,16 +135,6 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-902"></a>TC-902 | Run `aa-example run` against a real phone over USB, with a certificate the phone's Android Auto app does not trust, until it is stopped. | F-01, F-02, F-07 | pass |
 | <a id="tc-903"></a>TC-903 | In the same run, complete the Transport Layer Security (TLS) handshake and reach an authenticated session with a real phone. | F-05 | fail |
 
-TC-902 and TC-903 record. The developer ran `aa-example run --cert <file> --key <file> --device vvvv:pppp`, with a self-signed certificate and key made for this run only, against the same phone as [TC-900](#tc-900):
-
-| Item | Value |
-|---|---|
-| Observed | The phone entered accessory mode and stayed there. The application sent the version request over the USB bulk transport and the phone answered `VersionAgreed { major: 6, minor: 2 }`. No TLS handshake bytes came back from the phone; the session ended with `Closed(Timeout)`. The application reconnected three times on its own, with the pause between attempts growing (0.5 s, 1 s, 2 s, 4 s), and stopped cleanly on `Closed(LocalShutdown)` when told to. |
-| Phone screen | "Android Auto encountered an error (Communication error -7)" |
-| Conclusion | Accessory mode, the USB bulk transport, version negotiation and the runner's reconnection (F-01, F-02, F-07) work with this phone. Authentication (F-05) did not complete, because the phone's Android Auto app does not trust the certificate used. No certificate the phone trusts was available for this check; see [Need to Confirm](#need-to-confirm). |
-
-TC-901 stays `not run`: it needs a running, authenticated session to unplug, which TC-903 did not reach.
-
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
 | Item | Value |
@@ -155,6 +145,16 @@ TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [
 | Host | Linux Mint 22.3, x86_64 |
 | Developer report | The steps, including the udev rule and `probe`, gave the expected results (`probe` success is the line `accessory open:` with the new ID) |
 | Result | `lsusb` after the command showed `18d1:2d00` (Android Open Accessory device, accessory); the phone showed the Android Auto icon |
+
+TC-902 and TC-903 record. The developer ran `aa-example run --cert <file> --key <file> --device vvvv:pppp`, with a self-signed certificate and key made for this run only, against the same phone as [TC-900](#tc-900):
+
+| Item | Value |
+|---|---|
+| Observed | The phone entered accessory mode and stayed there. The application sent the version request over the USB bulk transport and the phone answered `VersionAgreed { major: 6, minor: 2 }`. No TLS handshake bytes came back from the phone; the session ended with `Closed(Timeout)`. The application reconnected three times on its own, with the pause between attempts growing (0.5 s, 1 s, 2 s, 4 s), and stopped cleanly on `Closed(LocalShutdown)` when told to. |
+| Phone screen | "Android Auto encountered an error (Communication error -7)" |
+| Conclusion | Accessory mode, the USB bulk transport, version negotiation and the runner's reconnection (F-01, F-02, F-07) work with this phone. Authentication (F-05) did not complete, because the phone's Android Auto app does not trust the certificate used. No certificate the phone trusts was available for this check; see [Need to Confirm](#need-to-confirm). |
+
+TC-901 stays `not run`: it needs a running, authenticated session to unplug, which TC-903 did not reach.
 
 ## Milestone status
 
