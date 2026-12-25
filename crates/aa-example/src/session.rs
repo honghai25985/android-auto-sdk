@@ -192,7 +192,7 @@ impl App {
                 if let Some(microphone) = &mut self.microphone
                     && let Err(error) = microphone.start()
                 {
-                    eprintln!("no microphone: {error}");
+                    complain!("no microphone: {error}");
                 }
             }
             Event::MicrophoneClosed { .. } | Event::Closed(_) => self.stop_recording(),
@@ -224,7 +224,7 @@ impl App {
                 Ok(None) => return,
                 // shortcut(#50): the phone is not told that recording failed.
                 Err(error) => {
-                    eprintln!("no microphone: {error}");
+                    complain!("no microphone: {error}");
                     return microphone.stop();
                 }
             }
@@ -252,7 +252,7 @@ impl App {
         self.behind = true;
         self.sessions_behind = self.sessions_behind.saturating_add(1);
         if self.sessions_behind < MAX_SESSIONS_BEHIND {
-            eprintln!("{error}; starting a new session");
+            complain!("{error}; starting a new session");
         } else {
             self.end(format!(
                 "{error}, in {MAX_SESSIONS_BEHIND} sessions in a row; this machine may be \
@@ -296,7 +296,7 @@ impl Host for App {
                 if attempt == Attempt::Recover
                     && let Err(error) = recover_accessory(&NusbBus, USB_TIMEOUT)
                 {
-                    eprintln!("cannot reset the phone: {error}");
+                    complain!("cannot reset the phone: {error}");
                 }
                 open_accessory(&NusbBus, phone, &AccessoryIdentity::default(), USB_TIMEOUT)
                     .map_err(|e| e.to_string())
@@ -390,17 +390,17 @@ impl Host for App {
             Report::Event(event @ Event::AudioData { .. }) => self.play(event),
             // `Event` prints no message bytes.
             Report::Event(event) => {
-                println!("{event:?}");
+                say!("{event:?}");
                 self.show(event);
                 self.play(event);
                 self.record(event);
             }
-            Report::ConnectFailed(reason) => eprintln!("cannot connect: {reason}"),
+            Report::ConnectFailed(reason) => complain!("cannot connect: {reason}"),
             Report::LinkLost(error) => {
                 self.stop_recording();
-                eprintln!("link lost: {error}");
+                complain!("link lost: {error}");
             }
-            Report::Waiting(pause) => println!("connecting again in {pause:?}"),
+            Report::Waiting(pause) => say!("connecting again in {pause:?}"),
             _ => {}
         }
     }
@@ -428,7 +428,7 @@ pub(crate) fn run_command(settings: &Settings) -> Result<(), String> {
     }
     let stop = Arc::clone(&app.stop);
     stop_on_input(Arc::clone(&stop));
-    println!("press Enter to stop");
+    say!("press Enter to stop");
     run(&mut app, Options::default(), &stop).map_err(|error| error.to_string())?;
     app.failure.map_or(Ok(()), Err)
 }
@@ -487,7 +487,7 @@ fn open_sound(pipeline: Option<&str>) -> Option<Sound> {
         ])
     };
     Sound::new(outputs)
-        .map_err(|error| eprintln!("no sound: {error}"))
+        .map_err(|error| complain!("no sound: {error}"))
         .ok()
 }
 
@@ -497,7 +497,7 @@ fn open_sound(pipeline: Option<&str>) -> Option<Sound> {
 fn open_microphone(pipeline: Option<&str>) -> Option<Box<dyn AudioInput>> {
     aa_adapter_gstreamer::GstAudioInput::new(pipeline.unwrap_or("autoaudiosrc"))
         .map(|input| Box::new(input) as Box<dyn AudioInput>)
-        .map_err(|error| eprintln!("no microphone: {error}"))
+        .map_err(|error| complain!("no microphone: {error}"))
         .ok()
 }
 
