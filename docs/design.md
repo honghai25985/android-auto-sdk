@@ -6,6 +6,7 @@ How the current code implements the [architecture](architecture.md): source file
 
 - [Prerequisites](#prerequisites)
 - [Assumptions](#assumptions)
+- [Big picture](#big-picture)
 - [Build and language rules](#build-and-language-rules)
 - [Modules](#modules)
 - [Platform interfaces](#platform-interfaces)
@@ -28,6 +29,110 @@ Basic Rust knowledge (traits and ownership) and the crate overview in [DS-01 Cra
 ## Assumptions
 
 None.
+
+## Big picture
+
+This diagram joins the types that the later sections describe one at a time. Each box around them is a crate, named as in Rust code.
+
+```mermaid
+classDiagram
+    direction TB
+    namespace aa_example {
+        class App
+        class Sound
+        class Screen {
+            <<trait>>
+        }
+    }
+    namespace aa_runtime {
+        class run {
+            <<function>>
+        }
+        class Host {
+            <<trait>>
+        }
+    }
+    namespace aa_core {
+        class Engine
+        class Tls {
+            <<trait>>
+        }
+    }
+    namespace aa_platform {
+        class Transport
+        class TransportReader {
+            <<trait>>
+        }
+        class TransportWriter {
+            <<trait>>
+        }
+        class VideoOutput {
+            <<trait>>
+        }
+        class TouchSource {
+            <<trait>>
+        }
+        class AudioOutput {
+            <<trait>>
+        }
+        class AudioInput {
+            <<trait>>
+        }
+    }
+    namespace aa_tls {
+        class TlsClient
+        class Connection
+    }
+    namespace aa_adapter_usb {
+        class ChunkReader
+        class NusbOut
+    }
+    namespace aa_adapter_tcp {
+        class Reader
+        class Writer
+    }
+    namespace aa_adapter_gstreamer {
+        class GstDisplay
+        class GstAudioOutput
+        class GstAudioInput
+    }
+
+    run ..> Host : calls
+    run ..> Engine : drives
+    run ..> Transport : moves bytes
+    Host <|.. App
+    Engine *-- Tls
+    Tls <|.. Connection
+    App *-- TlsClient
+    TlsClient ..> Connection : creates
+    App o-- Screen : window
+    App o-- Sound
+    Sound *-- AudioOutput : speakers
+    App o-- AudioInput : microphone
+    VideoOutput <|-- Screen
+    TouchSource <|-- Screen
+    Screen <|.. GstDisplay
+    AudioOutput <|.. GstAudioOutput
+    AudioInput <|.. GstAudioInput
+    Transport *-- TransportReader
+    Transport *-- TransportWriter
+    TransportReader <|.. ChunkReader : USB
+    TransportWriter <|.. NusbOut : USB
+    TransportReader <|.. Reader : TCP
+    TransportWriter <|.. Writer : TCP
+```
+
+`run` is the center. It asks the `Host`, which the example application implements as `App`, for a `Transport` and an `Engine`, and then moves bytes between the two. `App` connects the events of the `Engine` to the window, the speakers and the microphone.
+
+| Part of the picture | Detail |
+|---|---|
+| `Engine`, `Tls` | [Protocol core](#protocol-core) |
+| `run`, `Host` | [Runner](#runner) |
+| `App`, `Screen`, `Sound` | [Example application](#example-application) |
+| Traits of `aa_platform` | [Platform interfaces](#platform-interfaces) |
+| Window, speakers and microphone | [GStreamer adapter](#gstreamer-adapter) |
+| USB link | [USB adapter](#usb-adapter) |
+| TCP link and TLS | [TCP adapter and TLS](#tcp-adapter-and-tls) |
 
 ## Build and language rules
 
