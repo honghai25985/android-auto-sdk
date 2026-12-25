@@ -103,7 +103,8 @@ fn parse_args(args: &[String]) -> Option<Request> {
 ///
 /// # Errors
 ///
-/// A message if the certificate cannot be read or the address cannot be used.
+/// A message if the certificate or the video file cannot be read, the video
+/// has no access unit delimiter or the address cannot be used.
 fn listen(request: &Request) -> Result<(), String> {
     let accepted = CertificateDer::from_pem_file(&request.certificate)
         .map_err(|error| format!("cannot read {}: {error}", request.certificate))?;
@@ -111,6 +112,12 @@ fn listen(request: &Request) -> Result<(), String> {
         Some(file) => Some(fs::read(file).map_err(|error| format!("cannot read {file}: {error}"))?),
         None => None,
     };
+    // Refuse an unusable file now, not at each connection.
+    if let Some(video) = &video {
+        FakePhone::new(accepted.to_vec(), request.script)
+            .and_then(|mut phone| phone.project(video, drop))
+            .map_err(|error| error.to_string())?;
+    }
     let listener = TcpListener::bind(request.address).map_err(|error| error.to_string())?;
     let address = listener.local_addr().map_err(|error| error.to_string())?;
     println!("listening on {address}");

@@ -234,3 +234,60 @@ fn served_phone_keeps_sending_pictures() {
     // The connection ends with pictures on the way, which is not a failure.
     assert_eq!(phone.join().expect("phone"), Ok(()));
 }
+
+/// Returns an engine with video and touch, and a phone of `script` that
+/// accepts its certificate and projects `stream`.
+fn projecting_pair(script: Script, stream: &[u8]) -> (Engine, FakePhone) {
+    let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
+    let client = TlsClient::new(
+        own.cert.pem().as_bytes(),
+        own.signing_key.serialize_pem().as_bytes(),
+    )
+    .expect("credentials");
+    let mut head_unit = HeadUnit::default();
+    let video = VideoConfig::new(Resolution::R800x480, FrameRate::Fps30, 140);
+    head_unit.services = vec![Service::video(2, video), Service::touch(3, 800, 480)];
+    let tls = client.connect().expect("connect");
+    let engine = Engine::new(Limits::default(), head_unit, tls, Instant::now());
+    let mut phone = FakePhone::new(own.cert.der().to_vec(), script).expect("phone");
+    phone.project(stream, drop).expect("project");
+    (engine, phone)
+}
+
+/// A picture larger than a frame or a TLS record arrives whole.
+///
+/// Test case: TC-224
+/// Verifies: I-05, F-08
+#[test]
+fn a_large_picture_arrives_whole() {
+    let mut large = vec![0, 0, 0, 1, 9, 0x10, 0, 0, 1, 0x65];
+    large.resize(200_000, 0x55);
+    let (mut engine, mut phone) = projecting_pair(Script::Normal, &large);
+    pump(&mut engine, &mut phone);
+    phone.play().expect("play");
+    let events = pump(&mut engine, &mut phone);
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, Event::VideoData { data, .. } if *data == large)),
+        "{} events",
+        events.len()
+    );
+}
+
+/// A phone that is to stay silent does not project.
+///
+/// Test case: TC-225
+/// Verifies: I-05
+#[test]
+fn a_silent_phone_does_not_project() {
+    let (mut engine, mut phone) = projecting_pair(Script::Silent, PICTURE);
+    let events = pump(&mut engine, &mut phone);
+    assert!(!phone.projecting());
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::ChannelOpened { .. })),
+        "{events:?}"
+    );
+}

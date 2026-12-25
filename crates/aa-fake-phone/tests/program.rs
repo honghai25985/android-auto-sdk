@@ -1,14 +1,14 @@
 //! Tests of the fake phone as a program.
 //!
 //! Responsibilities: that it serves connections with the chosen script and
-//! refuses a wrong command line.
+//! refuses a wrong command line and an unusable video file.
 //!
 //! Does not own: the phone's behavior (see the other tests).
 //!
 //! Dependencies: the `aa-fake-phone` program, `rcgen`.
 //!
-//! Constraints: loopback only; the certificate is generated at run time,
-//! written to the temporary directory and removed.
+//! Constraints: loopback only; the certificate is generated at run time. It
+//! and the video file are written to the temporary directory and removed.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -71,4 +71,33 @@ fn serves_connections_with_the_chosen_script() {
         .output()
         .expect("run");
     assert_eq!(wrong.status.code(), Some(2));
+}
+
+/// A video file that cannot be split into pictures ends the program before it
+/// listens.
+///
+/// Test case: TC-226
+/// Verifies: I-05
+#[test]
+fn unusable_video_is_refused_at_start() {
+    let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
+    let id = std::process::id();
+    let cert = std::env::temp_dir().join(format!("aa-fake-phone-video-{id}.pem"));
+    let video = std::env::temp_dir().join(format!("aa-fake-phone-video-{id}.h264"));
+    fs::write(&cert, own.cert.pem()).expect("certificate");
+    fs::write(&video, b"not a video").expect("video");
+
+    let refused = Command::new(env!("CARGO_BIN_EXE_aa-fake-phone"))
+        .args(["--accept", cert.to_str().expect("path")])
+        .args(["--listen", "127.0.0.1:0"])
+        .args(["--video", video.to_str().expect("path")])
+        .output()
+        .expect("run");
+    fs::remove_file(&cert).expect("remove");
+    fs::remove_file(&video).expect("remove");
+
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty(), "it listened");
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(error.contains("delimiter"), "{error}");
 }

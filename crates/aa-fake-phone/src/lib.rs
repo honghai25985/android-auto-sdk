@@ -36,8 +36,7 @@ use std::time::{Duration, Instant};
 
 use aa_core::CoreError;
 use aa_core::wire::{
-    Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, FLAG_FIRST, FLAG_LAST, Frame, FrameDecoder, Message,
-    encode_frame, fragments,
+    Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, Frame, FrameDecoder, Message, encode_frame, fragments,
 };
 use rustls::ServerConnection;
 
@@ -301,12 +300,12 @@ impl FakePhone {
         self.send_encrypted(id, FLAG_CONTROL, CHANNEL_OPEN_REQUEST, &body)
     }
 
-    /// Sends a message of a service on `channel`, in one frame. Call only
+    /// Sends a message of a service on `channel`. Call only
     /// after [`authenticated`](Self::authenticated) returns true.
     ///
     /// # Errors
     ///
-    /// [`FakeError`] if it cannot be encrypted or does not fit one frame.
+    /// [`FakeError`] if it cannot be encrypted or framed.
     ///
     /// Satisfies: I-05, DS-03
     pub fn send(&mut self, channel: u8, id: u16, body: &[u8]) -> Result<(), FakeError> {
@@ -448,9 +447,11 @@ impl FakePhone {
                 _ => {}
             }
         }
-        self.project_on(channel, id, &body)?;
-        if (channel, id) == (CONTROL_CHANNEL, SERVICE_DISCOVERY_RESPONSE) {
-            self.open_projection()?;
+        if self.script != Script::Silent {
+            self.project_on(channel, id, &body)?;
+            if (channel, id) == (CONTROL_CHANNEL, SERVICE_DISCOVERY_RESPONSE) {
+                self.open_projection()?;
+            }
         }
         self.received.push((channel, id, body));
         match reply {
@@ -513,12 +514,12 @@ impl FakePhone {
         Ok(())
     }
 
-    /// Queues an encrypted message in one frame. `flags` are added to those
-    /// of the frame.
+    /// Queues a message, each frame encrypted on its own. `flags` are added to
+    /// those of every frame.
     ///
     /// # Errors
     ///
-    /// [`FakeError`] if it cannot be encrypted or does not fit one frame.
+    /// [`FakeError`] if it cannot be encrypted or framed.
     fn send_encrypted(
         &mut self,
         channel: u8,
@@ -528,14 +529,21 @@ impl FakePhone {
     ) -> Result<(), FakeError> {
         let mut message = id.to_be_bytes().to_vec();
         message.extend_from_slice(body);
-        self.tls.writer().write_all(&message).map_err(tls_error)?;
-        let payload = self.tls_output()?;
-        self.queue(
-            channel,
-            FLAG_FIRST | FLAG_LAST | FLAG_ENCRYPTED | flags,
-            None,
-            payload,
-        )
+        for fragment in fragments(&message) {
+            self.tls
+                .writer()
+                .write_all(fragment.chunk)
+                .map_err(tls_error)?;
+            let payload = self.tls_output()?;
+            self.queue(
+                channel,
+                fragment.flags | FLAG_ENCRYPTED | flags,
+                // The plaintext length, as aasdk sends it (unverified).
+                fragment.total_len,
+                payload,
+            )?;
+        }
+        Ok(())
     }
 
     /// Encodes one frame into the send queue.
@@ -568,7 +576,7 @@ impl FakePhone {
 ///
 /// Blocks on the stream. Set its read timeout to bound the wait for a head
 /// unit that stays connected and quiet. A projecting phone sends 30 pictures a
-/// second and reads in between: set the timeout to 33 ms or less. Its expiry
+/// second and reads in between: set the timeout to about 10 ms. Its expiry
 /// then ends the call only after 30 seconds without input.
 ///
 /// # Errors
@@ -597,14 +605,11 @@ impl FakePhone {
 pub fn serve(phone: &mut FakePhone, stream: &mut (impl Read + Write)) -> Result<(), FakeError> {
     let mut buf = vec![0; READ_BYTES];
     let mut refused = Ok(());
-    let picture = Duration::from_micros(projection::PICTURE_US);
-    let mut played = Instant::now();
+    // When the next picture is due.
+    let mut due = Instant::now();
     let mut heard = Instant::now();
     loop {
-        if phone.projecting() && played.elapsed() >= picture {
-            played = Instant::now();
-            phone.play()?;
-        }
+        play_due(phone, &mut due)?;
         while let Some(frame) = phone.poll_transmit() {
             if let Err(error) = stream.write_all(&frame) {
                 return refused.and(closed(&error));
@@ -631,6 +636,24 @@ pub fn serve(phone: &mut FakePhone, stream: &mut (impl Read + Write)) -> Result<
             Err(error) => return closed(&error),
         }
     }
+}
+
+/// Has a projecting `phone` queue its picture if the one `due` has come, and
+/// moves `due` on.
+///
+/// # Errors
+///
+/// As [`FakePhone::play`].
+fn play_due(phone: &mut FakePhone, due: &mut Instant) -> Result<(), FakeError> {
+    let now = Instant::now();
+    if !phone.projecting() || now < *due {
+        return Ok(());
+    }
+    let picture = Duration::from_micros(projection::PICTURE_US);
+    // From when it was due, so that late wake-ups do not add up; after a long
+    // pause, from now, so that no burst follows.
+    *due = (*due + picture).max(now.checked_sub(picture).unwrap_or(now));
+    phone.play()
 }
 
 /// Judges a failure of the connection: a head unit that left is no fault.

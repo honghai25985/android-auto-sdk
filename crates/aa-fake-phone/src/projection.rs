@@ -93,11 +93,23 @@ impl FakePhone {
     /// Has the phone project `stream` once it knows the services: H.264 with
     /// start codes and an access unit delimiter before each picture.
     /// `touched` is told each touch, such as `down 0 at 4,2`. The head unit
-    /// has to offer video on channel 2 and touch on channel 3.
+    /// has to offer video on channel 2 and touch on channel 3. A phone of
+    /// [`Script::Silent`](crate::Script::Silent) does not project.
     ///
     /// # Errors
     ///
     /// [`FakeError::Video`] if the stream has no delimiter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use aa_fake_phone::{FakePhone, Script};
+    ///
+    /// let mut phone = FakePhone::new(Vec::new(), Script::Normal)?;
+    /// // An access unit delimiter, as the start of a picture.
+    /// phone.project(&[0, 0, 0, 1, 9, 0x10], |touch| println!("{touch}"))?;
+    /// # Ok::<(), aa_fake_phone::FakeError>(())
+    /// ```
     ///
     /// Satisfies: I-05, DS-03
     pub fn project(
@@ -121,6 +133,16 @@ impl FakePhone {
     /// Returns whether the video has started, so that
     /// [`play`](Self::play) sends pictures.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use aa_fake_phone::{FakePhone, Script};
+    ///
+    /// let phone = FakePhone::new(Vec::new(), Script::Normal)?;
+    /// assert!(!phone.projecting());
+    /// # Ok::<(), aa_fake_phone::FakeError>(())
+    /// ```
+    ///
     /// Satisfies: I-05, DS-03
     #[must_use]
     pub fn projecting(&self) -> bool {
@@ -131,7 +153,19 @@ impl FakePhone {
     ///
     /// # Errors
     ///
-    /// [`FakeError`] if it cannot be encrypted or does not fit one frame.
+    /// [`FakeError`] if it cannot be encrypted or framed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use aa_fake_phone::{FakePhone, Script};
+    ///
+    /// let mut phone = FakePhone::new(Vec::new(), Script::Normal)?;
+    /// // Nothing to send before the video has started.
+    /// phone.play()?;
+    /// assert_eq!(phone.poll_transmit(), None);
+    /// # Ok::<(), aa_fake_phone::FakeError>(())
+    /// ```
     ///
     /// Satisfies: I-05, DS-03
     pub fn play(&mut self) -> Result<(), FakeError> {
