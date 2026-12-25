@@ -7,7 +7,8 @@
 //!
 //! Dependencies: `GStreamer` with its base, bad and libav plugins;
 //! `data/black.h264`, three black 800 by 480 frames made with `videotestsrc`
-//! and `x264enc`.
+//! and `x264enc`. The ignored test also needs `v4l2h264dec` and the hardware
+//! decoder of a Raspberry Pi 4B.
 //!
 //! Constraints: no display and no network.
 
@@ -132,7 +133,26 @@ fn reset_forgets_fingers() {
 /// Verifies: F-08, Q-02
 #[test]
 fn one_picture_is_shown_at_once() {
-    let mut display = GstDisplay::new("fakesink", 800, 480).expect("display");
+    assert_one_picture_is_shown(GstDisplay::new("fakesink", 800, 480).expect("display"));
+}
+
+/// The hardware decoder of a Raspberry Pi 4B shows one picture without
+/// waiting for the next, too. Run it on the board with `-- --ignored`; the run
+/// is recorded as manual test TC-912, because a skipped test cannot be traced.
+#[test]
+#[ignore = "needs v4l2h264dec, which a Raspberry Pi 4B has"]
+fn one_picture_is_shown_at_once_by_the_pi_decoder() {
+    let description = "v4l2h264dec ! videoconvert ! fakesink name=screen";
+    assert_one_picture_is_shown(GstDisplay::with_pipeline(description, 800, 480).expect("display"));
+}
+
+/// Pushes the configuration and one picture to `display`, whose sink is named
+/// `screen`, and waits for the picture there.
+///
+/// # Panics
+///
+/// Panics if it does not arrive within [`PATIENCE`].
+fn assert_one_picture_is_shown(mut display: GstDisplay) {
     let sink = display.pipeline().by_name("screen").expect("sink");
     let pad = sink.static_pad("sink").expect("pad");
     let (sender, shown) = std::sync::mpsc::channel();

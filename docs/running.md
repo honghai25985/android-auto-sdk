@@ -244,7 +244,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
 7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
 8. Whether spoken guidance and system sounds are heard in full, and whether music returns to full volume after a prompt. Music was lowered under navigation prompts with a phone ([TC-909](verification.md#tc-909)), and the byte order of the samples (little-endian) comes from no confirmed source. Listen with a phone.
-9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with devices other than the defaults. Automated tests use test elements only, and one hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911)). Try each with its device, on each distribution and board.
+9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with devices other than the defaults. Tests that run by default use test elements only. One hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911)), and its decoder has a test that is run by hand there ([TC-912](verification.md#tc-912)). Try each with its device, on each distribution and board.
 
 ## Related documents
 

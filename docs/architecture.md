@@ -42,8 +42,8 @@ Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol
 | M2 Session | Framing, version, Transport Layer Security (TLS), service discovery, lifecycle, fake peer, runner | Authenticated session with a real phone; recovers after unplug |
 | M3 First demo | Video, touch, GStreamer adapter, example application | Projection usable by touch on x86_64 |
 | M4 Audio | Playback, microphone, focus | Navigation prompt lowers media volume; voice command works |
-| M5 Raspberry Pi 4B | Hardware video decode, audio adapters, Yocto layer | M3 and M4 scenarios pass; I-07; T-07 |
-| M6 Extended | Wireless, keys, sensors, Bluetooth | F-13 to F-16 |
+| M5 Raspberry Pi 4B | Hardware video decode, replaceable video and audio pipelines | M3 and M4 scenarios pass on the board, except the voice command, which needs a microphone; T-07 |
+| M6 Extended | Wireless, keys, sensors, Bluetooth, Yocto layer | F-13 to F-16; I-07 |
 | M7 Hardening | Performance, soak, security review | T-01 to T-06 measured and reported |
 
 Credentials are the main risk, so M0 tests them first. If a phone later rejects them, only the transport and AOA parts stay usable with a real phone.
@@ -64,7 +64,7 @@ Covers: I-01, I-03, I-04, I-06, I-07, Q-05, F-14, F-15, F-16, T-07
 
 The SDK must be a Cargo workspace written in Rust, with a versioned Rust API and no C or C++ API. The minimum Rust version is 1.94, as shipped by Yocto 6.0. Yocto 5.0 ships Rust 1.75, so it needs the [meta-lts-mixins](https://git.yoctoproject.org/meta-lts-mixins/tree/?h=scarthgap/rust) `scarthgap/rust` layer. The README of that layer says that not every Rust update in it is tested.
 
-Each crate has its own `src/` and `tests/`. The Yocto layer is `meta-aa-receiver/`.
+Each crate has its own `src/` and `tests/`. The Yocto layer must be `meta-aa-receiver/`.
 
 | Crate | Responsibility |
 |---|---|

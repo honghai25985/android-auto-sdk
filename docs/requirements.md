@@ -60,7 +60,7 @@ A semantic version tells users whether a new release breaks their code.
 | <a id="i-04"></a>I-04 | The protocol core must not depend on OS, board, multimedia or graphical user interface (GUI) crates. | M1 |
 | <a id="i-05"></a>I-05 | The SDK must ship a fake phone peer (a program that acts as the phone) and session replay. | M2 |
 | <a id="i-06"></a>I-06 | The SDK must build offline from the committed `Cargo.lock` with Rust 1.94. | M1 |
-| <a id="i-07"></a>I-07 | The SDK must provide one Yocto layer, compatible with Yocto 6.0 (wrynose) and 5.0 (scarthgap), that builds the example application for x86_64 and Raspberry Pi 4B images. | M5 |
+| <a id="i-07"></a>I-07 | The SDK must provide one Yocto layer, compatible with Yocto 6.0 (wrynose) and 5.0 (scarthgap), that builds the example application for x86_64 and Raspberry Pi 4B images. | M6 |
 
 ## Quality requirements
 
