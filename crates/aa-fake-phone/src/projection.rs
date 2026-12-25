@@ -1,7 +1,7 @@
 //! A phone that projects: it opens the video and touch channels, sends one
-//! stream of pictures and reports the touches it receives.
+//! stream of pictures and reports the touches and keys it receives.
 //!
-//! Responsibilities: the video and touch messages of the phone.
+//! Responsibilities: the video and input messages of the phone.
 //!
 //! Does not own: when pictures are due (see [`serve`](crate::serve)) or
 //! showing them.
@@ -33,7 +33,7 @@ const VIDEO_SETUP: u16 = 0x8000;
 const VIDEO_START: u16 = 0x8001;
 /// Message ID of the head unit's answer to the setup (LIVI; unverified).
 const VIDEO_CONFIG: u16 = 0x8003;
-/// Message ID of a touch report (LIVI; unverified).
+/// Message ID of an input report (LIVI; unverified).
 const INPUT_REPORT: u16 = 0x8001;
 /// Body of the setup: protobuf field 1, the codec, is 3 for H.264.
 const SETUP_H264: [u8; 2] = [0x08, 0x03];
@@ -44,12 +44,53 @@ pub(crate) const PICTURE_US: u64 = 33_333;
 /// The start of an access unit delimiter, a NAL unit of type 9.
 const DELIMITER: [u8; 4] = [0, 0, 1, 9];
 
-/// What a touch report says.
+/// What an input report says.
 #[derive(Clone, PartialEq, prost::Message)]
 struct Report {
     /// The touch, field 3.
     #[prost(message, optional, tag = "3")]
     touch: Option<Touch>,
+    /// Keys, field 4.
+    #[prost(message, optional, tag = "4")]
+    keys: Option<Keys>,
+    /// Turns of the knob, field 6.
+    #[prost(message, optional, tag = "6")]
+    turns: Option<Turns>,
+}
+
+/// The keys of a report.
+#[derive(Clone, PartialEq, prost::Message)]
+struct Keys {
+    /// Each press or release.
+    #[prost(message, repeated, tag = "1")]
+    events: Vec<KeyEvent>,
+}
+
+/// A key that was pressed or released.
+#[derive(Clone, PartialEq, prost::Message)]
+struct KeyEvent {
+    /// Key code.
+    #[prost(uint32, required, tag = "1")]
+    code: u32,
+    /// Whether it is now down.
+    #[prost(bool, required, tag = "2")]
+    down: bool,
+}
+
+/// The turns of a report.
+#[derive(Clone, PartialEq, prost::Message)]
+struct Turns {
+    /// Each turn.
+    #[prost(message, repeated, tag = "1")]
+    events: Vec<Turn>,
+}
+
+/// A turn of a knob.
+#[derive(Clone, PartialEq, prost::Message)]
+struct Turn {
+    /// Steps, positive clockwise.
+    #[prost(int32, required, tag = "2")]
+    delta: i32,
 }
 
 /// The fingers after one change.
@@ -85,14 +126,15 @@ pub(crate) struct Projection {
     sent: u64,
     /// Whether the video has started.
     started: bool,
-    /// Told each touch.
-    touched: Box<dyn FnMut(String) + Send>,
+    /// Told each input.
+    received: Box<dyn FnMut(String) + Send>,
 }
 
 impl FakePhone {
     /// Has the phone project `stream` once it knows the services: H.264 with
     /// start codes and an access unit delimiter before each picture.
-    /// `touched` is told each touch, such as `down 0 at 4,2`. The head unit
+    /// `received` is told each input, such as `down 0 at 4,2`, `key 3 down` or
+    /// `turn -1`. The head unit
     /// has to offer video on channel 2 and touch on channel 3. A phone of
     /// [`Script::Silent`](crate::Script::Silent) does not project.
     ///
@@ -115,7 +157,7 @@ impl FakePhone {
     pub fn project(
         &mut self,
         stream: &[u8],
-        touched: impl FnMut(String) + Send + 'static,
+        received: impl FnMut(String) + Send + 'static,
     ) -> Result<(), FakeError> {
         let pictures = pictures(stream);
         if pictures.is_empty() {
@@ -125,7 +167,7 @@ impl FakePhone {
             pictures,
             sent: 0,
             started: false,
-            touched: Box::new(touched),
+            received: Box::new(received),
         });
         Ok(())
     }
@@ -204,8 +246,10 @@ impl FakePhone {
                 self.send(VIDEO_CHANNEL, VIDEO_START, &START_SESSION)
             }
             (TOUCH_CHANNEL, INPUT_REPORT) => {
-                if let Some(touch) = Report::decode(body).ok().and_then(|r| r.touch) {
-                    (projection.touched)(describe(&touch));
+                if let Ok(report) = Report::decode(body) {
+                    for input in describe(&report) {
+                        (projection.received)(input);
+                    }
                 }
                 Ok(())
             }
@@ -253,8 +297,21 @@ fn pictures(stream: &[u8]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// Returns what `report` says in words, one text for a touch, each key and
+/// each turn.
+fn describe(report: &Report) -> Vec<String> {
+    let touch = report.touch.iter().map(describe_touch);
+    let keys = report.keys.iter().flat_map(|keys| &keys.events).map(|key| {
+        let state = if key.down { "down" } else { "up" };
+        format!("key {} {state}", key.code)
+    });
+    let turns = report.turns.iter().flat_map(|turns| &turns.events);
+    let turns = turns.map(|turn| format!("turn {}", turn.delta));
+    touch.chain(keys).chain(turns).collect()
+}
+
 /// Returns `touch` in words: what happened and where every finger is.
-fn describe(touch: &Touch) -> String {
+fn describe_touch(touch: &Touch) -> String {
     // The values of the actions of Android's motion events.
     let action = match touch.action {
         Some(0) => "down",

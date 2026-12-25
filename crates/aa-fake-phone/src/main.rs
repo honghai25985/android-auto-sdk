@@ -1,7 +1,7 @@
 //! The fake phone as a program, to try the head unit without a phone.
 //!
 //! Responsibilities: the command line, reading the video file, listening,
-//! serving one connection at a time and printing the touches.
+//! serving one connection at a time and printing the input it receives.
 //!
 //! Does not own: the phone's behavior (see the library).
 //!
@@ -134,7 +134,7 @@ fn listen(request: &Request) -> Result<(), String> {
 }
 
 /// Speaks for a new phone on `stream`, projecting `video` if given and
-/// printing its touches.
+/// printing its input.
 ///
 /// # Errors
 ///
@@ -152,7 +152,7 @@ fn speak(
     let mut phone = FakePhone::new(accepted.to_vec(), script).map_err(|error| error.to_string())?;
     if let Some(video) = video {
         phone
-            .project(video, |touch| println!("touch: {touch}"))
+            .project(video, |touch| println!("input: {touch}"))
             .map_err(|error| error.to_string())?;
     }
     serve(&mut phone, stream).map_err(|error| error.to_string())

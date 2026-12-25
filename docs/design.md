@@ -72,6 +72,9 @@ classDiagram
         class TouchSource {
             <<trait>>
         }
+        class KeySource {
+            <<trait>>
+        }
         class AudioOutput {
             <<trait>>
         }
@@ -111,6 +114,7 @@ classDiagram
     App o-- AudioInput : microphone
     VideoOutput <|-- Screen
     TouchSource <|-- Screen
+    KeySource <|-- Screen
     Screen <|.. GstDisplay
     AudioOutput <|.. GstAudioOutput
     AudioInput <|.. GstAudioInput
@@ -189,6 +193,7 @@ An integrator connects the SDK to a platform by implementing these interfaces.
 | `Tls` | Always; `aa-tls` provides it | `Connection`, made by `TlsClient` (`aa-tls`) |
 | `VideoOutput` | For video | `GstDisplay` (`aa-adapter-gstreamer`) |
 | `TouchSource` | For touch | `GstDisplay` (`aa-adapter-gstreamer`) |
+| `KeySource` | For buttons and a knob | `GstDisplay` (`aa-adapter-gstreamer`) |
 | `AudioOutput` | For sound | `GstAudioOutput` (`aa-adapter-gstreamer`) |
 | `AudioInput` | For the microphone | `GstAudioInput` (`aa-adapter-gstreamer`) |
 
@@ -207,6 +212,11 @@ classDiagram
         <<trait>>
         +poll_touch()
         +reset_touch()
+    }
+    class KeySource {
+        <<trait>>
+        +poll_key()
+        +reset_keys()
     }
     class AudioOutput {
         <<trait>>
@@ -235,6 +245,7 @@ classDiagram
     Transport *-- TransportWriter
     VideoOutput <|.. GstDisplay
     TouchSource <|.. GstDisplay
+    KeySource <|.. GstDisplay
     AudioOutput <|.. GstAudioOutput
     AudioInput <|.. GstAudioInput
     TransportReader <|.. ChunkReader
@@ -253,7 +264,7 @@ A `Transport` is a reader and a writer, so that they can be used separately. All
 flowchart LR
     In[Received bytes] --> Engine((Engine))
     Time[Current time] --> Engine
-    Calls["Caller: touch, microphone, shutdown"] --> Engine
+    Calls["Caller: touch, keys, microphone, shutdown"] --> Engine
     Engine --> Out[Bytes to send]
     Engine --> Events[Typed events]
     Engine --> Deadline[Next deadline]
@@ -274,6 +285,8 @@ classDiagram
         +poll_event()
         +send_message(channel, id, body)
         +send_touch(action, action_index, pointers, now)
+        +send_key(key, down, now)
+        +send_rotary(steps, now)
         +send_microphone(samples, now)
         +set_night_mode(night)
         +set_driving_restricted(restricted)
@@ -349,6 +362,7 @@ Rules:
 - Media must reach the caller only between start and stop.
 - The caller gets one stop for each start. A repeated start and a stray stop are not reported. The end of the session also ends the stream, without a stop event.
 - A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has **1 to 10 pointers**, a valid index and positions inside the touchscreen.
+- The head unit’s keys and knob must be listed with the touchscreen, as key codes. A key or turn must be refused unless its code is listed. Each is sent in an input report of its own, with the same time as a touch.
 - Driving status is unrestricted until the caller restricts it. A caller that knows the vehicle state must set it in every new session, or the phone allows everything while the vehicle moves.
 - A focus request must be answered at once, and the caller must learn of each audio focus request.
 - The caller gets the start, the timed data and the stop of each audio stream.
@@ -469,7 +483,7 @@ sequenceDiagram
 - A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes `2` and `3` ask for the screen of the head unit; mode `4` is projected without input focus.
 - The video focus must also be sent unprompted after a setup: without it one phone sent no video ([TC-919](verification.md#tc-919)).
 
-### Touch and sensors
+### Touch, keys and sensors
 
 ```mermaid
 sequenceDiagram
@@ -477,7 +491,7 @@ sequenceDiagram
     participant H as Head unit
     P->>H: [1] key binding request (0x8002)
     H->>P: [2] key binding response (0x8003), status 0
-    H->>P: [3] input report (0x8001), time and touch
+    H->>P: [3] input report (0x8001), time and touch, key or turn
     P->>H: [4] sensor request (0x8001), type
     H->>P: [5] sensor response (0x8002), status 0
     H->>P: [6] sensor value (0x8003), also on each change
@@ -669,6 +683,7 @@ classDiagram
     Sound *-- "3" AudioOutput
     VideoOutput <|-- Screen
     TouchSource <|-- Screen
+    KeySource <|-- Screen
 ```
 
 Start-up reads the credentials, opens the window and speakers, prepares the microphone and hands `App` to the runner. A missing speaker or microphone does not stop the program.
@@ -705,6 +720,8 @@ sequenceDiagram
     A->>E: send_microphone(samples)
     A->>S: poll_touch()
     A->>E: send_touch(sample)
+    A->>S: poll_key()
+    A->>E: send_key(key, down) or send_rotary(steps)
     R->>A: report(Event)
     alt video event
         A->>S: restart() or push(data)
@@ -801,6 +818,7 @@ flowchart LR
         V1["appsrc"] --> V2["h264parse"] --> V3["decoder and sink (replaceable)"]
     end
     V3 -->|pointer events| Touch["TouchTracker"] --> Samples["Touches in video pixels"]
+    V3 -->|key events| Keys["KeyTracker"] --> KeySamples["Keys and knob turns"]
 ```
 
 ```mermaid
@@ -824,6 +842,7 @@ Rules:
 - A new stream must restart the pipeline and keep its window. A closed window must be noticed without video, also between sessions.
 - A new session must start with no finger down. At most **ten fingers** are followed, with small numbers that stay while they touch. A touch that begins outside the video is ignored, and one that leaves it stays at its edge.
 - Once a touchscreen is seen, the mouse pointer that follows it must not count.
+- A window key is known by its X11 key symbol name. A release must be held back **20 ms** and dropped if the same key is pressed again, which hides the auto-repeat of a keyboard. A release without a press must be ignored. When a key event was dropped, every held key must be released. A new session must start with no key held.
 - The `GStreamer` bindings must be behind a cargo feature that is off by default, so that the crate cross-compiles without `GStreamer` libraries.
 - A replaceable part is a `gst-launch-1.0` description. A sink that cannot be used must be refused.
 
@@ -919,7 +938,7 @@ Rules:
 
 Rules:
 
-- The fake phone must work in memory or over a connection that the caller opened. It must send video and report touches, so that the window can be tried without a phone.
+- The fake phone must work in memory or over a connection that the caller opened. It must send video and report touches, keys and knob turns, so that the window can be tried without a phone.
 - Tests must generate a temporary certificate at run time.
 
 ## Related documents

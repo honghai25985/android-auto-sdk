@@ -79,8 +79,28 @@ impl Service {
     pub fn touch(id: u8, width: u16, height: u16) -> Self {
         Self {
             id,
-            kind: ServiceKind::Touch(TouchConfig { width, height }),
+            kind: ServiceKind::Touch(TouchConfig {
+                width,
+                height,
+                keys: &[],
+            }),
         }
+    }
+
+    /// Returns this input service with `keys`, the buttons and the knob of the
+    /// head unit, which the engine then offers to the phone. Send them with
+    /// [`Engine::send_key`](crate::Engine::send_key) and
+    /// [`Engine::send_rotary`](crate::Engine::send_rotary). A service of
+    /// another kind is returned unchanged. The list is `'static` so that a
+    /// [`Service`] stays `Copy`; a head unit knows its buttons when it is built.
+    ///
+    /// Satisfies: F-14, F-06
+    #[must_use]
+    pub fn with_keys(mut self, keys: &'static [Key]) -> Self {
+        if let ServiceKind::Touch(config) = &mut self.kind {
+            config.keys = keys;
+        }
+        self
     }
 
     /// Returns the sensor service with number `id`, which gives the phone the
@@ -120,11 +140,11 @@ impl Service {
     }
 }
 
-/// Size of a touchscreen, in pixels.
+/// The input service: the size of the touchscreen, in pixels, and the keys.
 ///
 /// Plain data: `Copy`, `Send` and `Sync`.
 ///
-/// Satisfies: F-09
+/// Satisfies: F-09, F-14
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TouchConfig {
@@ -132,6 +152,52 @@ pub struct TouchConfig {
     pub width: u16,
     /// Height, in pixels.
     pub height: u16,
+    /// Buttons and knob of the head unit, none by default.
+    pub keys: &'static [Key],
+}
+
+/// A button or the knob of the head unit. Its number is the key code of the
+/// protocol, which is Android's (LIVI at `85a9bd2`, `media.proto`; aasdk at
+/// `046b3b3`, `ButtonCodeEnum.proto`). A phone has acted on home, select, an
+/// arrow and the knob; the others are unverified.
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// # Examples
+///
+/// ```
+/// use aa_core::{Key, Service};
+///
+/// let input = Service::touch(3, 800, 480).with_keys(&[Key::Home, Key::Back]);
+/// # assert_eq!(input.id, 3);
+/// ```
+///
+/// Satisfies: F-14
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Key {
+    /// Home screen.
+    Home = 3,
+    /// Back.
+    Back = 4,
+    /// Move up.
+    Up = 19,
+    /// Move down.
+    Down = 20,
+    /// Move left.
+    Left = 21,
+    /// Move right.
+    Right = 22,
+    /// Choose what has the focus.
+    Select = 23,
+    /// Play or pause the media.
+    PlayPause = 85,
+    /// Next track.
+    Next = 87,
+    /// Previous track.
+    Previous = 88,
+    /// The knob, which is turned rather than pressed.
+    Rotary = 65536,
 }
 
 /// What a [`Service`] does, and so who runs its protocol.

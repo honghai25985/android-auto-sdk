@@ -13,7 +13,7 @@ mod common;
 
 use std::time::Duration;
 
-use aa_core::{Event, HeadUnit, Limits, SendError, Service, TouchAction, TouchPointer};
+use aa_core::{Event, HeadUnit, Key, Limits, SendError, Service, TouchAction, TouchPointer};
 use common::{
     DISCOVERY_REQUEST, HANDSHAKE_DONE, VERSION_OK, engine_at, events, frame, now, running, sent,
 };
@@ -236,6 +236,92 @@ fn touch_ignores_a_repeated_service_number() {
     let mut engine = running(Limits::default(), services);
     assert_eq!(
         engine.send_touch(TouchAction::Down, 0, &[pointer(1, 1)], now()),
+        Err(SendError::ChannelNotOpen)
+    );
+}
+
+/// The keys of these tests.
+const KEYS: [Key; 3] = [Key::Home, Key::Back, Key::Rotary];
+
+/// Returns an input service that offers `KEYS`.
+fn with_keys() -> Vec<Service> {
+    vec![Service::touch(TOUCH, 800, 480).with_keys(&KEYS)]
+}
+
+/// The discovery response lists the codes of the offered keys with the
+/// touchscreen.
+///
+/// Test case: TC-271
+/// Verifies: F-14, F-06
+#[test]
+fn offered_keys_are_described() {
+    let mut head_unit = HeadUnit::default();
+    head_unit.services = vec![Service::touch(TOUCH, 800, 480).with_keys(&[Key::Home, Key::Back])];
+    let mut engine = engine_at(Limits::default(), head_unit, now());
+    engine.receive(&VERSION_OK, now());
+    engine.receive(&HANDSHAKE_DONE, now());
+    sent(&mut engine);
+    engine.receive(&DISCOVERY_REQUEST, now());
+    let response = sent(&mut engine).concat();
+    let entry = [
+        0x0a, 0x10, 0x08, 0x03, 0x22, 0x0c, 0x0a, 0x02, 0x03, 0x04, 0x12, 0x06, 0x08, 0xa0, 0x06,
+        0x10, 0xe0, 0x03,
+    ];
+    assert!(
+        response.windows(entry.len()).any(|window| window == entry),
+        "{response:?}"
+    );
+}
+
+/// A key and a turn of the knob leave as input reports.
+///
+/// Test case: TC-272
+/// Verifies: F-14
+#[test]
+fn key_and_rotation_are_sent() {
+    let mut engine = running(Limits::default(), with_keys());
+    let later = now() + Duration::from_millis(1);
+    engine.send_key(Key::Home, true, later).expect("key");
+    let frames = sent(&mut engine);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0][5..7], [0x80, 0x01]);
+    let key = [0x22, 0x08, 0x0a, 0x06, 0x08, 0x03, 0x10, 0x01, 0x18, 0x00];
+    assert!(frames[0].ends_with(&key), "{:?}", frames[0]);
+
+    engine.send_rotary(-1, later).expect("rotation");
+    let turn = [
+        0x32, 0x11, 0x0a, 0x0f, 0x08, 0x80, 0x80, 0x04, 0x10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0x01,
+    ];
+    let frames = sent(&mut engine);
+    assert!(frames[0].ends_with(&turn), "{:?}", frames[0]);
+}
+
+/// Only offered keys may be sent, and only once the channel is open. The knob
+/// is turned with [`Engine::send_rotary`], not pressed.
+///
+/// Test case: TC-273
+/// Verifies: F-14, Q-01
+#[test]
+fn unoffered_key_is_refused() {
+    let mut engine = running(Limits::default(), with_keys());
+    for key in [Key::Up, Key::Rotary] {
+        assert_eq!(
+            engine.send_key(key, true, now()),
+            Err(SendError::KeyNotOffered),
+            "{key:?}"
+        );
+    }
+    let mut touch_only = running(Limits::default(), services());
+    assert_eq!(
+        touch_only.send_rotary(1, now()),
+        Err(SendError::KeyNotOffered)
+    );
+    assert!(sent(&mut engine).is_empty() && sent(&mut touch_only).is_empty());
+
+    let mut closed = running(Limits::default(), vec![Service::sensors(SENSORS)]);
+    assert_eq!(
+        closed.send_key(Key::Home, true, now()),
         Err(SendError::ChannelNotOpen)
     );
 }
