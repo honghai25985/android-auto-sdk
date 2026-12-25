@@ -13,13 +13,16 @@ use aa_core::{CloseReason, CoreError, Engine, Event, Limits, Tls, TlsError};
 
 /// A stand-in for TLS: its first flight is `hello`, the input `mid` is answered
 /// with `more`, `done` ends the handshake, `bad` fails, `leak` yields plaintext,
-/// and decryption drops the first byte of each input.
+/// decryption drops the first byte of each input, and encryption puts `E`
+/// before each write.
 #[derive(Default)]
 struct FakeTls {
     /// Whether `done` has arrived.
     done: bool,
     /// Whether the first flight was taken.
     greeted: bool,
+    /// "Encrypted" bytes that wait to be taken: each write after an `E`.
+    written: Vec<u8>,
     /// Whether the second flight waits to be taken.
     answer: bool,
 }
@@ -42,7 +45,14 @@ impl Tls for FakeTls {
         Ok(())
     }
 
+    fn write_plaintext(&mut self, plaintext: &[u8]) -> Result<(), TlsError> {
+        self.written.push(b'E');
+        self.written.extend_from_slice(plaintext);
+        Ok(())
+    }
+
     fn take_output(&mut self, out: &mut Vec<u8>) {
+        out.append(&mut self.written);
         if !self.greeted {
             out.extend_from_slice(b"hello");
             self.greeted = true;

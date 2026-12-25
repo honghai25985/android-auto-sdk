@@ -28,7 +28,7 @@
 #![forbid(unsafe_code)]
 
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
@@ -167,8 +167,11 @@ impl TlsClient {
     pub fn connect(&self) -> Result<Box<dyn Tls>, TlsError> {
         // The phone has no host name. An IP address makes rustls send none.
         let name = ServerName::IpAddress(Ipv4Addr::UNSPECIFIED.into());
-        let connection =
+        let mut connection =
             ClientConnection::new(Arc::clone(&self.config), name).map_err(|e| failed(&e))?;
+        // The caller bounds what it writes; a limit here would make large
+        // writes fail.
+        connection.set_buffer_limit(None);
         Ok(Box::new(Connection(connection)))
     }
 }
@@ -213,6 +216,19 @@ impl Tls for Connection {
             }
         }
         Ok(())
+    }
+
+    /// Encrypts `plaintext` into the waiting TLS bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] while the handshake runs, or if `rustls` cannot write.
+    fn write_plaintext(&mut self, plaintext: &[u8]) -> Result<(), TlsError> {
+        // rustls would keep early data for later instead of refusing it.
+        if self.0.is_handshaking() {
+            return Err(failed(&"the handshake has not ended"));
+        }
+        self.0.writer().write_all(plaintext).map_err(|e| failed(&e))
     }
 
     /// Moves the waiting TLS bytes to `out`.

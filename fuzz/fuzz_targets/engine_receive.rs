@@ -34,6 +34,10 @@ impl Tls for CopyTls {
         Ok(())
     }
 
+    fn write_plaintext(&mut self, _: &[u8]) -> Result<(), TlsError> {
+        Ok(())
+    }
+
     fn take_output(&mut self, _out: &mut Vec<u8>) {}
 
     fn is_handshaking(&self) -> bool {

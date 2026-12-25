@@ -137,6 +137,9 @@ enum State {
 ///     fn read_tls(&mut self, _: &[u8], _: &mut Vec<u8>) -> Result<(), TlsError> {
 ///         Ok(())
 ///     }
+///     fn write_plaintext(&mut self, _: &[u8]) -> Result<(), TlsError> {
+///         Ok(())
+///     }
 ///     fn take_output(&mut self, _: &mut Vec<u8>) {}
 ///     fn is_handshaking(&self) -> bool {
 ///         true
