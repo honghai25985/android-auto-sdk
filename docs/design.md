@@ -361,6 +361,7 @@ Rules:
 - The caller must pass at most **16 KiB** per call and then take the events. The default limit of **1024 events** is above what one call can produce.
 - Events and frames that wait, and bytes that wait to be read, must be bounded. Passing a limit ends the session.
 - The reason for the end must be reported once, without received data. Printed events must hold no message bytes.
+- The reason must name the side at fault. More bytes in one call than the inbound limit is the caller’s fault, not the phone’s. An encrypted frame that ends a message and gives no data from TLS must end the session, and be reported as a frame with no data from TLS: the message would be cut off.
 - After a TLS failure the TLS alert must stay ready to send.
 - The runner must let its host act on the running session at least every **10 ms**, so that input is not held back.
 - Media must reach the caller only between start and stop.

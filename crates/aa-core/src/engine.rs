@@ -38,7 +38,9 @@ use crate::messages::{
     PingResponse, ServiceDiscoveryResponse,
 };
 use crate::transmit::SendQueue;
-use crate::wire::{Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, Frame, FrameDecoder, Message};
+use crate::wire::{
+    Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, FLAG_LAST, Frame, FrameDecoder, Message,
+};
 use crate::{CoreError, HeadUnit, Limits, Tls, TlsError};
 
 /// Channel of the session's own messages (LIVI, aasdk; unverified).
@@ -393,6 +395,14 @@ pub enum CloseReason {
     /// Events, their message bytes or frames to send passed their limit,
     /// because the caller did not poll them or sent too much.
     Overflow,
+    /// One [`Engine::receive`] call passed more bytes than the engine can
+    /// hold, see [`Limits::max_inbound_bytes`].
+    InputTooLarge {
+        /// The limit, in bytes.
+        limit: usize,
+        /// Length of the bytes that were passed.
+        len: usize,
+    },
     /// The phone did not act in time.
     Timeout,
     /// The phone said goodbye. The answer still waits to be sent.
@@ -672,7 +682,16 @@ impl Engine {
     ///
     /// The reason to close the session.
     fn handle_input(&mut self, bytes: &[u8], now: Instant) -> Result<(), CloseReason> {
-        self.decoder.push(bytes).map_err(CloseReason::Protocol)?;
+        // Too many bytes at once is the caller's doing, not the phone's.
+        self.decoder.push(bytes).map_err(|error| match error {
+            CoreError::InboundFull { limit, rejected } if rejected > limit => {
+                CloseReason::InputTooLarge {
+                    limit,
+                    len: rejected,
+                }
+            }
+            error => CloseReason::Protocol(error),
+        })?;
         while self.state != State::Closed {
             let Some(frame) = self.decoder.next_frame().map_err(CloseReason::Protocol)? else {
                 break;
@@ -705,6 +724,10 @@ impl Engine {
             self.tls
                 .read_tls(&frame.payload, &mut plaintext)
                 .map_err(CloseReason::Tls)?;
+            // The message would be cut off where this frame should end it.
+            if plaintext.is_empty() && frame.flags & FLAG_LAST != 0 {
+                return Err(CloseReason::Protocol(CoreError::NoPlaintext { channel }));
+            }
             frame.payload = plaintext;
         }
         match self.assembler.push(frame).map_err(CloseReason::Protocol)? {
