@@ -171,7 +171,7 @@ Events go to standard output, failures to standard error. No key, message conten
 | `MicrophoneOpened ...`, `MicrophoneClosed ...` | The phone started or stopped listening |
 | `no microphone: ...` | Recording is not possible (standard error) |
 | `no sound: ...` | No sound device could be opened (standard error) |
-| `...; no sound from now on` | Playing failed (standard error) |
+| `...; no sound until the next session` | Playing failed. The sound devices are opened again when each new session starts (standard error) |
 | `Unhandled ...` | The phone sent a message that the application does not handle |
 | `...; starting a new session` | The window fell behind or could not decode the stream (standard error) |
 | `link lost: ...` | The connection failed |
