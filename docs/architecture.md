@@ -15,7 +15,7 @@ This document describes the design of the Android Auto receiver SDK and the reas
 - [DS-06 Traceability](#ds-06-traceability)
 - [DS-07 Credentials](#ds-07-credentials)
 - [DS-08 Framing and reassembly](#ds-08-framing-and-reassembly)
-- [DS-09 Session start](#ds-09-session-start)
+- [DS-09 Session](#ds-09-session)
 - [Need to Confirm](#need-to-confirm)
 - [Related documents](#related-documents)
 
@@ -31,7 +31,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session-start)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-fake-phone` crate, which acts as the phone for that session start in tests ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-fake-phone` crate, which acts as the phone for a whole session in tests ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -70,7 +70,7 @@ Each crate has its own `src/` and `tests/`. The Yocto layer is `meta-aa-receiver
 | `aa-platform` | Interfaces (Rust traits) |
 | `aa-runtime` | Default runner |
 | `aa-tls` | TLS client, with `rustls` and `ring` |
-| `aa-fake-phone` | Phone side of the session start, for tests |
+| `aa-fake-phone` | Phone side of a session, for tests |
 | `aa-adapter-*` | OS and board adapters |
 | `aa-example` | Example application |
 
@@ -115,7 +115,7 @@ The protocol sources are the public AOA documentation, then these GPL-3.0 projec
 
 Covers: F-02, F-07, F-13, I-05
 
-USB bulk and TCP must use one transport interface that handles partial transfers. Over TCP, the SDK is the client. It must connect to the fake phone peer, or to the developer head unit server on the phone. The fake phone peer and session replay must allow tests without a phone. The `aa-fake-phone` crate acts as the phone for the session start, in memory; it does not offer TCP. A wireless interface arrives in M6 unless a session needs it earlier.
+USB bulk and TCP must use one transport interface that handles partial transfers. Over TCP, the SDK is the client. It must connect to the fake phone peer, or to the developer head unit server on the phone. The fake phone peer and session replay must allow tests without a phone. The `aa-fake-phone` crate acts as the phone for a whole session, in memory; it does not offer TCP. A wireless interface arrives in M6 unless a session needs it earlier.
 
 ## DS-04 AOA setup
 
@@ -209,7 +209,7 @@ The link carries frames. A channel is a numbered stream of messages that shares 
 
 The layout comes from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 6 lists what is open.
 
-## DS-09 Session start
+## DS-09 Session
 
 Covers: F-03, F-04, F-05, F-06, F-07, Q-02, Q-04
 
@@ -267,11 +267,14 @@ The message order and values come from [LIVI](https://github.com/f-io/LIVI) at r
 ## Need to Confirm
 
 1. Whether a current Android Auto release accepts the test credentials of the developer. Without this, no real session is possible. Check with a real phone in M0, and again after phone updates.
-2. The session start of [DS-09](#ds-09-session-start), including that the TLS handshake is carried inside protocol messages, comes from other projects and has not been exchanged with a phone. A wrong step would stop every session. Check with a real phone.
+2. The session of [DS-09](#ds-09-session), including that the TLS handshake is carried inside protocol messages, comes from other projects and has not been exchanged with a phone. A wrong step would stop every session. Check with a real phone.
 3. Whether the developer head unit server on the phone accepts a TCP connection from the SDK. This affects testing without USB. Check with a real phone.
 4. Whether a phone needs a zero-length packet after a USB write that ends on a packet boundary. The USB adapter sends none. Without it, the phone could hold back the data until more arrives. Check with a real phone in M2.
 5. Whether Linux has already selected USB configuration 1 when the phone returns in accessory mode. The AOA documentation asks the host to select it, and the USB adapter relies on the operating system for this. With one phone on Linux Mint 22.3, the adapter could claim the interface without selecting it. Check with other phones and hosts.
 6. The frame layout of [DS-08](#ds-08-framing-and-reassembly) comes from other projects, and no frame has been exchanged with a phone. The sources also disagree on whether the total length counts plaintext or encrypted bytes. A wrong layout would stop every session. Check with a real phone.
+7. The ping times of [DS-09](#ds-09-session), and where the phone states its own, come from other projects. The limits on those times and the two-interval timeout are choices of this project. A wrong rule would end healthy sessions. Check with a real phone.
+8. Which fields of the service discovery response a current Android Auto release needs, and whether it accepts an empty service list. A missing field could stop the session after authentication. Check with a real phone.
+9. Whether a phone waits for an answer to its audio or navigation focus requests. The core reports them as unhandled. A waiting phone could stop sending media. Check with a real phone when audio is added.
 
 ## Related documents
 
