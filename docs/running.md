@@ -132,7 +132,7 @@ Run the application with your files and the ID of the phone:
 cargo run -p aa-example --features gstreamer -- run --cert <certificate file> --key <key file> --device vvvv:pppp
 ```
 
-The window opens with the first picture. Close the window or press Enter to stop.
+The window opens with the first picture. Close the window or press Enter to stop. With `glimagesink`, a window closed while no video arrives is not noticed; press Enter.
 
 To try the window without a phone, follow [Run against the fake phone](#run-against-the-fake-phone), add `--video crates/aa-fake-phone/data/checkers.h264` to the command of step 2, and add `--features gstreamer` before `--` in the command of step 3. The window shows a checkerboard. Each click or touch on it prints a line in the terminal of the fake phone, such as:
 
@@ -236,15 +236,15 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 
 ## Need to Confirm
 
-1. Whether resetting the phone over USB clears a failed session while the phone stays connected. When the phone was physically unplugged ([TC-901](verification.md#manual-test-cases)), the reset failed because the device was already gone, and the application found the phone again once it returned. When the link timed out with the phone connected, the application recovered ([TC-904](verification.md#manual-test-cases)). That was one run with one phone. Try other failures and phones.
+1. Whether resetting the phone over USB clears every failed session while the phone stays connected. It cleared a killed session with one phone ([TC-920](verification.md#tc-920)). The application also recovered from a link that timed out ([TC-904](verification.md#tc-904)); that record does not say whether it reset the phone. Try other failures and phones.
 2. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
 3. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
 4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The developer obtained the certificate that a phone accepted separately from the project; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
-5. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. Touch worked in the window in one run on a desktop ([TC-906](verification.md#tc-906)), whose sink and input device are not recorded, and in one on a Raspberry Pi 4B with a touchscreen and `xvimagesink` ([TC-907](verification.md#tc-907)). Check each sink with its input device.
-6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
-7. Whether a phone sends exactly one picture in each video message, as the window assumes. The picture was right with one phone ([TC-911](verification.md#tc-911)). If it does not, the picture would be damaged. Check with other phones.
+5. Whether each video sink reports a touchscreen as the table in [Show the video](#show-the-video) says. The mouse was checked with three sinks ([TC-923](verification.md#tc-923)). A touchscreen worked with `xvimagesink` on a Raspberry Pi 4B ([TC-907](verification.md#tc-907)). Check each sink with a touchscreen.
+6. Whether a sink other than the default reports a closed window while no video arrives. The default and `ximagesink` do ([TC-924](verification.md#tc-924)); `glimagesink` does not. Close the window of the sink you use.
+7. Whether other phones send exactly one picture in each video message, as the window assumes. One phone did ([TC-922](verification.md#tc-922)). If not, the picture would be damaged. Check with other phones.
 8. Whether spoken guidance and system sounds are heard in full, and whether music returns to full volume after a prompt. Music was lowered under navigation prompts with a phone ([TC-909](verification.md#tc-909), [TC-913](verification.md#tc-913)). No confirmed source gives the byte order of the samples; music was heard with little-endian ([TC-908](verification.md#tc-908)). Listen with a phone.
-9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with devices other than the defaults. Tests that run by default use test elements only. One hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911)), and its decoder has a test that is run by hand there ([TC-912](verification.md#tc-912)). Try each with its device, on each distribution and board.
+9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with other devices. A hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911), [TC-912](verification.md#tc-912)). Video started with a phone on x86_64 when `--video` used `glimagesink` and the audio options named `pulsesink` and `pulsesrc`; no sound or recording was checked. Try each with its device.
 
 ## Related documents
 

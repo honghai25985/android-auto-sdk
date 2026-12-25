@@ -11,7 +11,8 @@
 //! Constraints: no I/O.
 //!
 //! Protocol source, unverified with a real phone: the timeouts, the ping times
-//! and where the phone states its own are those of LIVI at `85a9bd2`. Based on
+//! and where the phone states its own are those of LIVI at `85a9bd2`. One
+//! phone answered every ping at the default times (TC-915). Based on
 //! LIVI by Lasse Heitgres (<https://github.com/f-io/LIVI>).
 
 use std::ops::RangeInclusive;

@@ -117,7 +117,7 @@ The command prints errors to standard error. The exit status is `1` for a USB er
 2. Whether the udev rule gives access on other Linux distributions. It is recorded as working on one Debian-based distribution only. Check it on the target distribution.
 3. Whether **10 seconds** is long enough for other phones to come back. It was enough for the tested phone; the time was not measured. Check it with the phones you use.
 4. Whether disconnecting the phone always ends accessory mode. The check for a real switch depends on it. Compare the output of `lsusb` before and after with a phone.
-5. How long the phone stays in accessory mode after the command ends. It was still in that mode when `lsusb` ran afterwards. This limits how late `lsusb` can show the accessory ID. Check with a phone.
+5. How long the phone stays in accessory mode after the command ends. After a session of `run` ended, one phone stayed in that mode for at least **5 minutes**. This limits how late `lsusb` can show the accessory ID. Check with a phone.
 
 ## Related documents
 

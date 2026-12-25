@@ -98,7 +98,8 @@ impl SendQueue {
             self.push(&Frame {
                 channel,
                 flags: fragment.flags | flags | FLAG_ENCRYPTED,
-                // The plaintext length, as aasdk sends it (unverified).
+                // The plaintext length, as aasdk sends it and as a phone states it in
+                // its own frames (TC-916).
                 total_len: fragment.total_len,
                 payload,
             })?;

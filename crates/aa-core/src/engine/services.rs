@@ -60,7 +60,8 @@ const FOCUS_NATIVE: [i32; 2] = [2, 3];
 /// and LIVI both state 1.
 pub(super) const MAX_UNACKED: u32 = 1;
 /// Phones from this major protocol version on send without waiting for
-/// acknowledgements (LIVI; unverified).
+/// acknowledgements (LIVI). A 6.2 phone sent video without them (TC-915 to
+/// TC-922 record).
 const FIRST_ACKLESS_MAJOR: u16 = 6;
 /// Length of the timestamp in front of media data, in bytes.
 const TIMESTAMP_BYTES: usize = 8;
@@ -229,6 +230,7 @@ impl Engine {
             indices: vec![0],
         };
         self.send_service(channel, CONFIG, &config.encode_to_vec())?;
+        // Unasked: one phone sent no video without it (TC-919).
         self.send_focus(channel)
     }
 

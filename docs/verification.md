@@ -58,7 +58,7 @@ The `run` command of `aa-example` holds a session with the fake phone over TCP a
 
 The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. A whole session, from the version request to the goodbye, also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. The fake phone also serves over TCP, and there the runner starts a new session with real TLS after a disconnect, a broken frame, silence and a goodbye. I-05 covers only that fake phone, not session replay. With a real phone, authentication succeeds with a certificate it trusts ([TC-904](#tc-904)).
 
-The F-06 status covers that the discovery response lists only registered services, and the descriptors of the video, touch, sensor, audio and microphone services. The F-12 status covers the microphone messages against hand-written bytes, the application against a stand-in microphone and the fake phone, and recording from a `GStreamer` test source; a real phone has answered voice requests ([TC-910](#tc-910)). The F-11 status covers the audio and focus messages against hand-written bytes, the lowering of media against stand-ins, and samples reaching a `GStreamer` sink without a sound device; a real phone's music has been heard ([TC-908](#tc-908)); music has been lowered under navigation prompts ([TC-909](#tc-909)); system sounds have not been checked with a phone. The F-08 status covers the video channel messages against hand-written bytes and a stand-in for TLS; its automated tests do not cover a hardware decoder. A real phone's screen was shown on a desktop ([TC-905](#tc-905)) and on a Raspberry Pi 4B ([TC-907](#tc-907)), there also once by hand with `v4l2h264dec` ([TC-911](#tc-911)). The F-09 and F-10 status covers the input and sensor messages the same way; a real phone has taken touch ([TC-906](#tc-906) and [TC-907](#tc-907)); no sensor use with a phone is recorded. In automated tests, the audio and focus messages use hand-written bytes only. Video data and a touch also cross a whole session with real TLS against `aa-fake-phone` (TC-191). The `GStreamer` adapter decodes a test clip and returns a press sent from its sink, without a window; touch on a real window has been tried by hand with an unrecorded input device ([TC-906](#tc-906)) and with a touchscreen ([TC-907](#tc-907)). The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. With a real phone, reconnection after a lost link ([TC-902](#tc-902)) and after a physical USB unplug and replug ([TC-901](#tc-901)) both work, without a restart of the host application.
+The F-06 status covers that the discovery response lists only registered services, and the descriptors of the video, touch, sensor, audio and microphone services. The F-12 status covers the microphone messages against hand-written bytes, the application against a stand-in microphone and the fake phone, and recording from a `GStreamer` test source; a real phone has answered voice requests ([TC-910](#tc-910)). The F-11 status covers the audio and focus messages against hand-written bytes, the lowering of media against stand-ins, and samples reaching a `GStreamer` sink without a sound device; a real phone's music has been heard ([TC-908](#tc-908)); music has been lowered under navigation prompts ([TC-909](#tc-909)); system sounds have not been checked with a phone. The F-08 status covers the video channel messages against hand-written bytes and a stand-in for TLS; its automated tests do not cover a hardware decoder. A real phone's screen was shown on a desktop ([TC-905](#tc-905)) and on a Raspberry Pi 4B ([TC-907](#tc-907)), there also once by hand with `v4l2h264dec` ([TC-911](#tc-911)). The F-09 and F-10 status covers the input and sensor messages the same way; a real phone has taken touch ([TC-906](#tc-906) and [TC-907](#tc-907)); a phone has asked for night mode and driving status ([TC-921](#tc-921)); whether it acts on the values is not recorded. In automated tests, the audio and focus messages use hand-written bytes only. Video data and a touch also cross a whole session with real TLS against `aa-fake-phone` (TC-191). The `GStreamer` adapter decodes a test clip and returns a press sent from its sink, without a window; touch on a real window has been tried by hand with an unrecorded input device ([TC-906](#tc-906)) and with a touchscreen ([TC-907](#tc-907)). The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. With a real phone, reconnection after a lost link ([TC-902](#tc-902)) and after a physical USB unplug and replug ([TC-901](#tc-901)) both work, without a restart of the host application.
 
 The F-18 status covers, with a real phone, that the SDK does not authenticate a session the phone's Android Auto app refuses, and still ends it cleanly ([TC-902](#tc-902) and [TC-903](#tc-903)).
 
@@ -99,6 +99,16 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-912"></a>TC-912 | On a Raspberry Pi 4B, run `cargo test -p aa-adapter-gstreamer --features gstreamer --test pipeline -- --ignored`. The hardware decoder gives out one picture without waiting for the next. | F-08, Q-02 | pass |
 | <a id="tc-913"></a>TC-913 | In the run of [TC-911](#tc-911), play music and start navigation in Google Maps. The music gets quieter during the spoken directions. | F-11 | pass |
 | <a id="tc-914"></a>TC-914 | With a real phone in a running session, send pings padded so that their frame is **512 bytes**, one USB packet. Each is answered before the next message is written. | F-02 | pass |
+| <a id="tc-915"></a>TC-915 | With a real phone in a running session, the phone answers each ping, and answers the goodbye that pressing Enter sends. | F-07 | pass |
+| <a id="tc-916"></a>TC-916 | With a real phone, a message that needs several frames states its plaintext length in the first frame. | F-03 | pass |
+| <a id="tc-917"></a>TC-917 | With a real phone, offer video, touch and sensors without the audio outputs and microphone. Record whether the phone opens channels. | F-06 | pass |
+| <a id="tc-918"></a>TC-918 | With a real phone, send the video entry without margins. Video arrives. | F-08 | pass |
+| <a id="tc-919"></a>TC-919 | With a real phone, do not send video focus after the setup. Record whether video arrives. | F-08 | pass |
+| <a id="tc-920"></a>TC-920 | With a real phone in a running session, kill the application and start it again. It reaches a new session without unplugging. | F-07 | pass |
+| <a id="tc-921"></a>TC-921 | With a real phone, the phone asks for night mode and driving status. | F-10 | pass |
+| <a id="tc-922"></a>TC-922 | With a real phone, each video message holds one picture. | F-08 | pass |
+| <a id="tc-923"></a>TC-923 | Against the fake phone, click in the window of `xvimagesink`, `ximagesink` and `glimagesink`. The fake phone reports the touch. | F-09 | pass |
+| <a id="tc-924"></a>TC-924 | Against the fake phone, close the default window while no video arrives. The application ends and says why. | F-08 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -141,7 +151,7 @@ TC-905 record. The developer ran `aa-example run`, built with the `gstreamer` fe
 | Observed | `VersionAgreed { major: 6, minor: 2 }`, `Authenticated`, `ServicesAdvertised`, `ChannelOpened` for channels 1 to 7, `VideoStarted`, `VideoFocusRequested { native: false }`. The Android Auto screen appeared in the window |
 | Sound | None was heard, as expected: the audio is dropped |
 | Touch | In a later report of the developer, dragging Google Maps and touching buttons worked ([TC-906](#tc-906)). The input device was not recorded |
-| Conclusion | The phone accepts the services and projects (F-08) and takes touch (F-09). Both changes were made together, so which of them the phone needed is not known |
+| Conclusion | The phone accepts the services and projects (F-08) and takes touch (F-09). Both changes were made together, so this run does not show which of them the phone needed. A later run showed that it needs the audio services and not the margins ([TC-917](#tc-917), [TC-918](#tc-918)) |
 
 TC-907 record. The developer built and ran the application on a Raspberry Pi 4B running Debian 13 with the labwc compositor:
 
@@ -184,6 +194,29 @@ TC-914 record. The developer's phone on protocol `6.2`, on a Debian-based x86_64
 | Without a zero-length packet | No answer to a padded ping arrived until the next ping was written, about **1.5 s** later |
 | With a zero-length packet | Padded pings were answered in a median of **3 ms**, small ones in **2 ms** |
 
+TC-915 to TC-922 record. The developer's Samsung phone (USB ID `04e8:6860`, protocol `6.2`) on a Debian-based x86_64 distribution, on 2026-12-26. The phone model and the Android and Android Auto versions were not recorded. Temporary changes traced message IDs and lengths, never contents, and made the variations:
+
+| Test case | Observed |
+|---|---|
+| TC-915 | In **90 s**, 56 pings were sent and 56 answered. The goodbye was answered |
+| TC-916 | In each multi-frame video message, the stated total length equalled the plaintext length, not the encrypted length |
+| TC-917 | The phone took the service list, opened no channel, and the session timed out. Twice, with normal runs in between that worked |
+| TC-918 | Video arrived as with margins |
+| TC-919 | The phone opened all channels and sent no video. Twice, with normal runs in between that worked |
+| TC-920 | The new run met leftover encrypted frames, reset the phone and reached `VideoStarted` |
+| TC-921 | The phone asked for sensor types `10` (night mode) and `13` (driving status) |
+| TC-922 | Each of 72 video messages held one coded slice |
+
+No acknowledgement was sent for video, and video kept arriving for **90 s**. The phone stayed in accessory mode for at least **5 minutes** after the application ended. Video also started with `--video "avdec_h264 ! videoconvert ! glimagesink"`, `--audio-out "audioconvert ! pulsesink"` and `--audio-in "pulsesrc"`; no sound was checked.
+
+TC-923 and TC-924 record. A Debian-based x86_64 distribution on X11 with GStreamer 1.24.2, the fake phone with its checkerboard picture, and synthetic mouse events:
+
+| Item | Value |
+|---|---|
+| Mouse | All three sinks reported the click at the clicked position |
+| Closed window, no video | `xvimagesink` and `ximagesink` ended the application with `Output window was closed`. `glimagesink` did not notice |
+| Video again | The default sink kept the same window when the video started again |
+
 ### First run with services
 
 The developer ran `aa-example run` with the `gstreamer` feature against the same phone as [TC-900](#tc-900), with a certificate the phone trusts. The application offered video, touch and sensors, but no audio and no video margins.
@@ -192,7 +225,7 @@ The developer ran `aa-example run` with the `gstreamer` feature against the same
 |---|---|
 | Observed | `VersionAgreed { major: 6, minor: 2 }`, `Authenticated`, `ServicesAdvertised`, then `Closed(Timeout)`. No channel was opened and no video arrived |
 | Phone screen | Not recorded |
-| Conclusion | The phone went silent after service discovery. Why is not known; the missing audio services and video margins are the suspected causes, and [TC-905](#tc-905) followed once they were added |
+| Conclusion | The phone went silent after service discovery. Why is not known; the missing audio services and video margins are the suspected causes, and [TC-905](#tc-905) followed once they were added. A later run showed that one phone needs the audio services and not the margins ([TC-917](#tc-917), [TC-918](#tc-918)) |
 
 ## Milestone status
 
