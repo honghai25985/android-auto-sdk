@@ -1,0 +1,27 @@
+# Purpose:     Manifest of the TLS crate.
+# Responsibilities: package data, dependencies and lint inheritance of the TLS
+#              client.
+# Does not own: the TLS interface, which aa-core defines.
+# Dependencies: aa-core, rustls with the ring provider; rcgen for tests.
+# Consumer:    cargo.
+# Constraints: TLS 1.2 only; ring needs a C compiler for the target.
+# Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[package]
+name = "aa-tls"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aa-core = { path = "../aa-core" }
+# TLS library. License: Apache-2.0 OR ISC OR MIT.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+# Makes throwaway certificates at run time. License: MIT OR Apache-2.0.
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+
+[lints]
+workspace = true

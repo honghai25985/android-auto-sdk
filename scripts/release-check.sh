@@ -42,8 +42,8 @@ cargo deny --manifest-path fuzz/Cargo.toml list
 # with `-` is a pre-release, which is not a baseline.
 # shortcut: a missing tag only skips the check, because the first tag is made
 # after the M1 sign-off; fail here once v0.1.0 exists.
-# shortcut: a crate that the baseline does not have is not handled; skip such
-# crates when the first one is added after a release.
+# shortcut: crates that the baseline does not have are excluded by name; drop
+# each --exclude once a release tag holds the crate.
 tag="$(git tag --list 'v*' --sort=-version:refname | sed '/-/d')"
 tag="${tag%%$'\n'*}"
 if [[ -z "${tag}" ]]; then
@@ -52,5 +52,6 @@ else
   # A baseline copy left by an earlier run makes the package name ambiguous if
   # target/ is not ignored.
   rm -rf target/semver-checks
-  cargo semver-checks --workspace --baseline-rev "${tag}"
+  cargo semver-checks --workspace --exclude aa-tls --exclude aa-fake-phone \
+    --baseline-rev "${tag}"
 fi
