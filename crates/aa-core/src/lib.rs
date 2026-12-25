@@ -4,8 +4,8 @@
 //! transport and GUI. So far: an [`Engine`] that starts a session (version,
 //! TLS handshake through [`Tls`], authentication complete, service discovery
 //! of a [`HeadUnit`], its channels, ping and goodbye) within [`Limits`], runs
-//! the video, touch, sensor, audio and microphone services (audio is passed
-//! to the caller and nothing is recorded), and does framing and reassembly in [`wire`].
+//! the video, touch, sensor, audio and microphone services (audio and
+//! microphone sound pass through the caller), and does framing and reassembly in [`wire`].
 //!
 //! Does not own: I/O, transports, decoding, rendering or hardware policy.
 //!
@@ -27,7 +27,8 @@ mod transmit;
 pub mod wire;
 
 pub use config::{
-    AudioStream, FrameRate, HeadUnit, Resolution, Service, ServiceKind, TouchConfig, VideoConfig,
+    AudioStream, FrameRate, HeadUnit, MICROPHONE_RATE_HZ, Resolution, Service, ServiceKind,
+    TouchConfig, VideoConfig,
 };
 pub use engine::{AudioFocus, CloseReason, Engine, Event, SendError, TouchAction, TouchPointer};
 pub use error::CoreError;

@@ -41,7 +41,7 @@ pub(super) const STOP: u16 = 0x8002;
 /// Answer to [`SETUP`].
 pub(super) const CONFIG: u16 = 0x8003;
 /// Acknowledgement of media data.
-const ACK: u16 = 0x8004;
+pub(super) const ACK: u16 = 0x8004;
 /// Request of the phone for video focus.
 const FOCUS_REQUEST: u16 = 0x8007;
 /// Who has video focus.
@@ -72,6 +72,8 @@ pub(super) struct State {
     pub(super) phone_major: u16,
     /// Session ID of each channel whose stream runs.
     pub(super) streams: BTreeMap<u8, i32>,
+    /// Channel of the microphone while the phone has it open.
+    pub(super) microphone: Option<u8>,
     /// What the sensor and input services remember.
     pub(super) controls: super::controls::State,
 }

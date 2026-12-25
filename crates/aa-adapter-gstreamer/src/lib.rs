@@ -1,7 +1,7 @@
 //! `aa-adapter-gstreamer`: shows the phone's video in a window, reads the
-//! touches on it and plays its audio, through `GStreamer`.
+//! touches on it, plays its audio and records for it, through `GStreamer`.
 //!
-//! Responsibilities: the video output, audio output and touch source of
+//! Responsibilities: the video output, audio output and input, and touch source of
 //! [`aa_platform`], and turning window events into touches.
 //!
 //! Does not own: the protocol (see `aa-core`) or the session.
@@ -21,7 +21,7 @@ mod display;
 mod tracker;
 
 #[cfg(feature = "gstreamer")]
-pub use audio::GstAudioOutput;
+pub use audio::{GstAudioInput, GstAudioOutput};
 #[cfg(feature = "gstreamer")]
 pub use display::GstDisplay;
 pub use tracker::{PointerEvent, TouchTracker};

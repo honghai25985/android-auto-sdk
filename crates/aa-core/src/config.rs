@@ -152,7 +152,7 @@ pub enum ServiceKind {
     Sensors,
     /// An audio output, whose audio the caller plays.
     Audio(AudioStream),
-    /// A microphone. It is offered and records nothing.
+    /// A microphone, which the caller records when the phone opens it.
     Microphone,
 }
 
@@ -178,6 +178,13 @@ pub enum AudioStream {
 const MEDIA_RATE_HZ: u32 = 48_000;
 /// Samples a second of speech and system sounds.
 const VOICE_RATE_HZ: u32 = 16_000;
+
+/// Samples a second of the microphone's sound, which is mono and signed 16-bit
+/// little-endian (unverified). The rate comes from the sources named for the
+/// audio formats above.
+///
+/// Satisfies: F-12
+pub const MICROPHONE_RATE_HZ: u32 = 16_000;
 
 impl AudioStream {
     /// Returns the samples a second of this stream. Samples are signed 16-bit,

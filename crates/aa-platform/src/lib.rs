@@ -1,8 +1,8 @@
 //! `aa-platform`: the interfaces that platform adapters implement.
 //!
 //! Responsibilities: the byte transport traits and their error, implemented by
-//! `aa-adapter-tcp` and `aa-adapter-usb`, and the video output, audio output
-//! and touch source traits, implemented by `aa-adapter-gstreamer`.
+//! `aa-adapter-tcp` and `aa-adapter-usb`, and the video output, audio output,
+//! audio input and touch source traits, implemented by `aa-adapter-gstreamer`.
 //!
 //! Does not own: any I/O, protocol parsing or reconnection policy.
 //!
@@ -176,6 +176,59 @@ pub trait AudioOutput {
     /// Sets how loud the samples are played, from 0 (silent) to 1 (as they
     /// are).
     fn set_volume(&mut self, volume: f64);
+}
+
+/// Records one stream of uncompressed audio, signed 16-bit little-endian, in a
+/// format chosen when it is made. Nothing is recorded until
+/// [`start`](Self::start), and nothing after [`stop`](Self::stop).
+///
+/// No method blocks on the sound. Calls need `&mut self`; `Send` and `Sync`
+/// are not required.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{AudioError, AudioInput};
+///
+/// /// A microphone in a silent room.
+/// struct Silent;
+///
+/// impl AudioInput for Silent {
+///     fn start(&mut self) -> Result<(), AudioError> {
+///         Ok(())
+///     }
+///
+///     fn stop(&mut self) {}
+///
+///     fn poll(&mut self) -> Result<Option<Vec<u8>>, AudioError> {
+///         Ok(None)
+///     }
+/// }
+///
+/// let mut input = Silent;
+/// input.start()?;
+/// assert_eq!(input.poll()?, None);
+/// # Ok::<(), AudioError>(())
+/// ```
+///
+/// Satisfies: F-12
+pub trait AudioInput {
+    /// Opens the device and records.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError`] if there is no device or it cannot be opened.
+    fn start(&mut self) -> Result<(), AudioError>;
+
+    /// Stops recording, drops what waits and closes the device.
+    fn stop(&mut self);
+
+    /// Returns the oldest recorded samples that wait, or `None`. Never blocks.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError`] if the device failed.
+    fn poll(&mut self) -> Result<Option<Vec<u8>>, AudioError>;
 }
 
 /// Shows encoded video, H.264 with start codes.
