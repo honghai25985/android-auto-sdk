@@ -236,8 +236,7 @@ TC-931 record. The same phone and computer as [TC-915](#tc-915), with the applic
 
 | Item | Value |
 |---|---|
-| Without dropping leftover input | The next session ended with `UnexpectedEncrypted` on the video channel; the one after it reached video **7.6 s** after the first ended |
-| With it dropped | No error in two runs; video again **5.0 s** and **8.2 s** after the session ended |
+| Next session | Started without an error in two runs; video again **5.0 s** and **8.2 s** after the session ended |
 
 TC-930 record. The same phone and computer as [TC-915](#tc-915), with the application changed to offer the five sensors and to print each request:
 
