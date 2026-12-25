@@ -1,15 +1,15 @@
 # Purpose:      Development image that builds and tests the SDK.
-# Responsibilities: Ubuntu 26.04 packages, the toolchain of
+# Responsibilities: Debian 13 packages, the toolchain of
 #               rust-toolchain.toml and cargo-deny.
 # Does not own: the source code, which is mounted at /work, or the tools of the
 #               release checks.
-# Dependencies: the ubuntu:26.04 image, crates.io and the rustup download site.
+# Dependencies: the debian:13 image, crates.io and the rustup download site.
 # Consumer:     docker build, with the repository root as the context.
 # Constraints:  holds no credential; run it with the user ID that owns the
 #               mounted checkout, or Git refuses to read it.
 # Schema:       https://docs.docker.com/reference/dockerfile/
 
-FROM ubuntu:26.04
+FROM debian:13
 
 # libc6-dev-arm64-cross is what the ARM64 compiler needs to build C code.
 RUN apt-get update \

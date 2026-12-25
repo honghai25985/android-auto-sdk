@@ -18,12 +18,12 @@ This guide prepares a computer to build and test the Android Auto Receiver SDK. 
 
 ## Assumptions
 
-- The image was built and used with Docker 29.10.2 on Linux Mint 22.3.
+- The image was built from `debian:13` and used with Docker 29.10.2 on Linux Mint 22.3.
 - The host installation steps ran in an `ubuntu:26.04` container (Ubuntu 26.04.1) as `root`, without `sudo`, on a copy of the repository instead of a clone from GitHub. The versions were `rustup` 1.27.1, Rust 1.94.1, `cargo-deny` 0.22.3 and `aarch64-linux-gnu-gcc` 15.2.0.
 
 ## Use the Docker image
 
-The image holds the tools. The source code stays on your computer and is mounted into the container.
+The image, based on Debian 13, holds the tools. The source code stays on your computer and is mounted into the container.
 
 1. Clone the repository and enter it. Run the next commands in this directory.
 
