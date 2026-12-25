@@ -214,7 +214,7 @@ TC-911 record:
 | Computer | Raspberry Pi 4B, Debian, labwc, GStreamer 1.26.2, a Samsung phone over USB |
 | Developer report | Picture good, touch good, music good, smoothness possibly a little better than with software decoding |
 | Voice request | Not tried: the board has no microphone |
-| Not recorded | Pinch zoom, and whether a change on a still screen shows at once |
+| Pinch zoom and taps | Pinch zoom was good. A menu that was touched and released at once opened right away |
 | Printed at start | `v4l2h264dec0: 1 initial frames were not dequeued: bug in decoder`; the session went on |
 | Decoder alone | In a separate measurement without a phone, `v4l2h264dec` gave out each of three pictures before the next was pushed |
 | Processor use | Without a phone, against the fake phone at 800 by 480 with a still picture: 30 percent of one core with the default pipeline, 17 percent with `v4l2h264dec` |
