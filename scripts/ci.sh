@@ -6,7 +6,8 @@
 #               (release-check.sh) or installing tools.
 # Gates:        secret scan and its test, format, lint, docs, tests,
 #               traceability matrix up to date, core dependency rule, ARM64
-#               cross-build, offline build, dependency licenses and sources.
+#               cross-build, offline build, dependency licenses and sources,
+#               and the test of the API check.
 # Dependencies: bash, git, cargo with clippy, rustfmt and the ARM64 target
 #               (rust-toolchain.toml), aarch64-linux-gnu-gcc, cargo-deny,
 #               pkg-config, the GStreamer 1.22 development packages and, for
@@ -38,6 +39,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --document-private-items
 cargo test --workspace --all-features
+bash scripts/test-check-api.sh
 bash scripts/test-check-core-deps.sh
 bash scripts/check-core-deps.sh
 cargo xtask trace --check
