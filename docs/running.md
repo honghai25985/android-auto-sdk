@@ -124,7 +124,7 @@ The application does not check the certificate of the phone. See [Architecture: 
 
 ## Show the video
 
-The window is built only when asked for, with the `gstreamer` feature. It shows the phone's screen at **800 by 480 pixels**, and takes the mouse or a touchscreen as touch. One real phone has been shown in the window and has taken touch ([TC-905 and TC-906](verification.md#manual-test-cases)).
+The window is built only when asked for, with the `gstreamer` feature. It shows the phone's screen at **800 by 480 pixels**, and takes the mouse or a touchscreen as touch, and the keyboard as the buttons of a head unit. One real phone has been shown in the window and has taken touch ([TC-905 and TC-906](verification.md#manual-test-cases)).
 
 Run the application with your files and the ID of the phone:
 
@@ -137,11 +137,25 @@ The window opens with the first picture. Close the window or press Enter to stop
 To try the window without a phone, follow [Run against the fake phone](#run-against-the-fake-phone), add `--video crates/aa-fake-phone/data/checkers.h264` to the command of step 2, and add `--features gstreamer` before `--` in the command of step 3. The window shows a checkerboard. Each click or touch on it prints a line in the terminal of the fake phone, such as:
 
 ```text
-touch: down 0 at 412,230
-touch: up 0 at 412,230
+input: down 0 at 412,230
+input: up 0 at 412,230
 ```
 
-The fake phone uses the channels of the example application, sends the one picture **30 times a second** and prints no other input. A file of your own must be H.264 with start codes, **800 by 480 pixels**, with an access unit delimiter before each picture.
+The fake phone uses the channels of the example application, sends the one picture **30 times a second** and prints nothing else that it receives but keys and knob turns, such as `input: key 3 down` and `input: turn 1`. A file of your own must be H.264 with start codes, **800 by 480 pixels**, with an access unit delimiter before each picture.
+
+The keys of the window act as these buttons:
+
+| Keyboard | Button |
+|---|---|
+| `Home` | Home |
+| `Esc` | Back |
+| Arrow keys | Up, down, left, right |
+| `Enter` | Select |
+| `Space` | Play or pause |
+| `n`, `p` | Next, previous track |
+| `[`, `]` | Turn the knob one step back, on |
+
+The window must have the focus, or `Enter` goes to the terminal and stops the application. A held key is one long press. Release a key before you switch to another window: the window does not see a release that happens elsewhere, and the key stays held until it is pressed and released again. Keys reach the window with `xvimagesink`, `ximagesink` and `glimagesink` on an X11 desktop ([TC-926](verification.md#tc-926)). Other sinks and Wayland were not tried. A phone acted on buttons and the knob ([TC-927](verification.md#tc-927)); see [Need to Confirm](#need-to-confirm), item 10.
 
 `--sink <element>` at the end of the command names another GStreamer video sink; the default is `xvimagesink`. Which input a sink reports differs. This table comes from the functions that the plugins of GStreamer 1.24.2 use; see [Need to Confirm](#need-to-confirm), item 5:
 
@@ -245,6 +259,8 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 7. Whether other phones send exactly one picture in each video message, as the window assumes. One phone did ([TC-922](verification.md#tc-922)). If not, the picture would be damaged. Check with other phones.
 8. Whether spoken guidance and system sounds are heard in full, and whether music returns to full volume after a prompt. Music was lowered under navigation prompts with a phone ([TC-909](verification.md#tc-909), [TC-913](verification.md#tc-913)). No confirmed source gives the byte order of the samples; music was heard with little-endian ([TC-908](verification.md#tc-908)). Listen with a phone.
 9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with other devices. A hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911), [TC-912](verification.md#tc-912)). Video started with a phone on x86_64 when `--video` used `glimagesink` and the audio options named `pulsesink` and `pulsesrc`; no sound or recording was checked. Try each with its device.
+
+10. Which keys a phone acts on. It redrew its screen after `Home`, `Enter`, an arrow key and the knob ([TC-927](verification.md#tc-927)). Play or pause started no audio, back has no clear result, and next and previous were not pressed. A button that does nothing would surprise the driver. Press each key with music playing.
 
 ## Related documents
 

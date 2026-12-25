@@ -27,7 +27,7 @@ mod transmit;
 pub mod wire;
 
 pub use config::{
-    AudioStream, FrameRate, HeadUnit, MICROPHONE_RATE_HZ, Resolution, Service, ServiceKind,
+    AudioStream, FrameRate, HeadUnit, Key, MICROPHONE_RATE_HZ, Resolution, Service, ServiceKind,
     TouchConfig, VideoConfig,
 };
 pub use engine::{AudioFocus, CloseReason, Engine, Event, SendError, TouchAction, TouchPointer};

@@ -230,7 +230,7 @@ flowchart LR
 
 ## DS-10 Services
 
-Covers: F-06, F-08, F-09, F-10, F-11, F-12, Q-01, Q-02, Q-04
+Covers: F-06, F-08, F-09, F-10, F-11, F-12, Q-01, Q-02, Q-04, F-14
 
 For each service that it knows, the core describes the service in the discovery response, answers its requests and reports typed events. It must not decode media. A service without a descriptor is run by the caller.
 
@@ -251,9 +251,9 @@ flowchart LR
 
 ## DS-11 Video window
 
-Covers: F-08, F-09, F-11, F-12, Q-01, Q-02
+Covers: F-08, F-09, F-11, F-12, Q-01, Q-02, F-14
 
-`aa-platform` must define a video output, which takes the encoded stream, and a touch source, which gives touches in pixels of the video. `aa-adapter-gstreamer` shows the video, reads touches, plays and records. The video sink provides the window, so the project has no user interface code.
+`aa-platform` must define a video output, which takes the encoded stream, a touch source, which gives touches in pixels of the video, and a key source, which gives keys and knob turns. `aa-adapter-gstreamer` shows the video, reads touches and keys, plays and records. The video sink provides the window, so the project has no user interface code.
 
 | Approach | Trade-off |
 |---|---|

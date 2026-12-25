@@ -2,14 +2,14 @@
 //!
 //! Responsibilities: the byte transport traits and their error, implemented by
 //! `aa-adapter-tcp` and `aa-adapter-usb`, and the video output, audio output,
-//! audio input and touch source traits, implemented by `aa-adapter-gstreamer`.
+//! audio input, touch source and key source traits, implemented by `aa-adapter-gstreamer`.
 //!
 //! Does not own: any I/O, protocol parsing or reconnection policy.
 //!
-//! Dependencies: `aa-core`, for the touch types.
+//! Dependencies: `aa-core`, for the touch and key types.
 //!
-//! Constraints: transport calls block with timeouts, video and touch calls do
-//! not block; no async runtime; no `unsafe`.
+//! Constraints: transport calls block with timeouts, video, touch and key calls
+//! do not block; no async runtime; no `unsafe`.
 
 #![forbid(unsafe_code)]
 
@@ -17,7 +17,7 @@ use std::fmt;
 use std::io;
 use std::time::Duration;
 
-use aa_core::{TouchAction, TouchPointer};
+use aa_core::{Key, TouchAction, TouchPointer};
 
 /// One change of the touchscreen, ready for
 /// [`Engine::send_touch`](aa_core::Engine::send_touch).
@@ -324,6 +324,60 @@ pub trait TouchSource {
     /// Forgets the fingers that are down and the changes that wait, for a new
     /// session, which has seen none of them.
     fn reset_touch(&mut self);
+}
+
+/// One key or knob event of the head unit, ready for
+/// [`Engine::send_key`](aa_core::Engine::send_key) or
+/// [`Engine::send_rotary`](aa_core::Engine::send_rotary).
+///
+/// Plain data: `Copy`, `Send` and `Sync`.
+///
+/// Satisfies: F-14, DS-11
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum KeySample {
+    /// A key was pressed or released.
+    Key {
+        /// Which key.
+        key: Key,
+        /// Whether it is now down.
+        down: bool,
+    },
+    /// The knob turned by this many steps, positive clockwise.
+    Rotary(i32),
+}
+
+/// Gives the keys and knob turns of the user.
+///
+/// Calls need `&mut self`; `Send` and `Sync` are not required.
+///
+/// # Examples
+///
+/// ```
+/// use aa_platform::{KeySample, KeySource};
+///
+/// /// A panel without buttons.
+/// struct NoButtons;
+///
+/// impl KeySource for NoButtons {
+///     fn poll_key(&mut self) -> Option<KeySample> {
+///         None
+///     }
+///
+///     fn reset_keys(&mut self) {}
+/// }
+///
+/// assert_eq!(NoButtons.poll_key(), None);
+/// ```
+///
+/// Satisfies: F-14, DS-11
+pub trait KeySource {
+    /// Returns the oldest event that waits, or `None`. Never blocks.
+    fn poll_key(&mut self) -> Option<KeySample>;
+
+    /// Forgets the keys that are held and the events that wait, for a new
+    /// session, which has seen none of them.
+    fn reset_keys(&mut self);
 }
 
 /// Receiving half of a connected byte link.

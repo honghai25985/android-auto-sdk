@@ -1,7 +1,7 @@
 //! The touch and sensor services: what goes from the head unit to the phone.
 //!
-//! Responsibilities: their descriptors, their channel messages, touch input,
-//! driving status and night mode.
+//! Responsibilities: their descriptors, their channel messages, touch, key and
+//! knob input, driving status and night mode.
 //!
 //! Does not own: opening channels, encryption or the session (see the engine),
 //! or reading input devices.
@@ -24,10 +24,11 @@ use prost::Message as _;
 use super::services::decode;
 use super::{CloseReason, Engine, SendError, State as Step};
 use crate::messages::{
-    DrivingStatus, InputReport, InputSource, NightMode, Pointer, Sensor, SensorBatch,
-    SensorRequest, SensorSource, StatusResponse, Touch, Touchscreen,
+    DrivingStatus, InputReport, InputSource, KeyEvent, KeyEvents, NightMode, Pointer,
+    RelativeEvent, RelativeEvents, Sensor, SensorBatch, SensorRequest, SensorSource,
+    StatusResponse, Touch, Touchscreen,
 };
-use crate::{ServiceKind, TouchConfig};
+use crate::{Key, ServiceKind, TouchConfig};
 
 /// Input of the user (head unit to phone).
 const INPUT_REPORT: u16 = 0x8001;
@@ -117,6 +118,7 @@ pub(super) struct State {
 /// Returns the descriptor of a touchscreen of `config`.
 pub(super) fn input_source(config: TouchConfig) -> InputSource {
     InputSource {
+        keys: config.keys.iter().map(|&key| key as i32).collect(),
         touchscreens: vec![Touchscreen {
             width: i32::from(config.width),
             height: i32::from(config.height),
@@ -162,6 +164,8 @@ fn input_report(
             action_index: u32::try_from(action_index).ok(),
             action: Some(action),
         }),
+        keys: None,
+        turns: None,
     }
 }
 
@@ -196,9 +200,80 @@ impl Engine {
         {
             return Err(SendError::InvalidTouch);
         }
-        let since_start = now.saturating_duration_since(self.started).as_micros();
-        let timestamp_us = u64::try_from(since_start).unwrap_or(u64::MAX);
+        let timestamp_us = self.since_start(now);
         let report = input_report(action, action_index, pointers, timestamp_us);
+        self.send_message(channel, INPUT_REPORT, &report.encode_to_vec())
+    }
+
+    /// Queues the press (`down`) or release of `key` that happened at `now`.
+    /// Send both, or the phone takes the key as held. May allocate; never
+    /// blocks.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::ChannelNotOpen`] before the phone opened the input channel,
+    /// [`SendError::KeyNotOffered`] for a key that the service does not offer
+    /// and for [`Key::Rotary`], and [`SendError::Closed`] as
+    /// [`send_message`](Self::send_message).
+    ///
+    /// Satisfies: F-14, Q-01, DS-10
+    pub fn send_key(&mut self, key: Key, down: bool, now: Instant) -> Result<(), SendError> {
+        let report = InputReport {
+            keys: Some(KeyEvents {
+                events: vec![KeyEvent {
+                    code: key as u32,
+                    down,
+                    meta_state: 0,
+                }],
+            }),
+            ..InputReport::default()
+        };
+        self.send_input(key != Key::Rotary, key, report, now)
+    }
+
+    /// Queues a turn of the knob by `steps`, positive clockwise, that happened
+    /// at `now`. May allocate; never blocks.
+    ///
+    /// # Errors
+    ///
+    /// As [`send_key`](Self::send_key), with [`Key::Rotary`] the key that the
+    /// service has to offer.
+    ///
+    /// Satisfies: F-14, DS-10
+    pub fn send_rotary(&mut self, steps: i32, now: Instant) -> Result<(), SendError> {
+        let report = InputReport {
+            turns: Some(RelativeEvents {
+                events: vec![RelativeEvent {
+                    code: Key::Rotary as u32,
+                    delta: steps,
+                }],
+            }),
+            ..InputReport::default()
+        };
+        self.send_input(true, Key::Rotary, report, now)
+    }
+
+    /// Queues `report` about `key`, stamped with the time of `now`, if the
+    /// input service offers the key and `sendable` is true.
+    ///
+    /// # Errors
+    ///
+    /// As [`send_key`](Self::send_key).
+    fn send_input(
+        &mut self,
+        sendable: bool,
+        key: Key,
+        mut report: InputReport,
+        now: Instant,
+    ) -> Result<(), SendError> {
+        if matches!(self.state, Step::Closing | Step::Closed) {
+            return Err(SendError::Closed);
+        }
+        let (channel, config) = self.touchscreen().ok_or(SendError::ChannelNotOpen)?;
+        if !sendable || !config.keys.contains(&key) {
+            return Err(SendError::KeyNotOffered);
+        }
+        report.timestamp_us = self.since_start(now);
         self.send_message(channel, INPUT_REPORT, &report.encode_to_vec())
     }
 
@@ -257,6 +332,13 @@ impl Engine {
             })
     }
 
+    /// Microseconds from the start of the engine to `now`, the time of an
+    /// input report.
+    fn since_start(&self, now: Instant) -> u64 {
+        let elapsed = now.saturating_duration_since(self.started).as_micros();
+        u64::try_from(elapsed).unwrap_or(u64::MAX)
+    }
+
     /// Handles a message of the phone on the touch `channel`, of `len` bytes.
     ///
     /// # Errors
@@ -267,7 +349,7 @@ impl Engine {
             self.ignore(channel, id, len);
             return Ok(());
         }
-        // No keys are offered, so there is nothing to choose from.
+        // Every offered key is sent whether the phone asks for it or not.
         let response = StatusResponse { status: SUCCESS };
         self.send_service(channel, KEY_BINDING_RESPONSE, &response.encode_to_vec())
     }

@@ -201,6 +201,9 @@ pub(crate) struct Sensor {
 /// Descriptor of an input device.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct InputSource {
+    /// Codes of its keys.
+    #[prost(int32, repeated, tag = "1")]
+    pub(crate) keys: Vec<i32>,
     /// Its touchscreens.
     #[prost(message, repeated, tag = "2")]
     pub(crate) touchscreens: Vec<Touchscreen>,
@@ -226,6 +229,53 @@ pub(crate) struct InputReport {
     /// A touch on the screen.
     #[prost(message, optional, tag = "3")]
     pub(crate) touch: Option<Touch>,
+    /// Keys that were pressed or released.
+    #[prost(message, optional, tag = "4")]
+    pub(crate) keys: Option<KeyEvents>,
+    /// Turns of the knob.
+    #[prost(message, optional, tag = "6")]
+    pub(crate) turns: Option<RelativeEvents>,
+}
+
+/// Keys of one report.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct KeyEvents {
+    /// In the order they happened.
+    #[prost(message, repeated, tag = "1")]
+    pub(crate) events: Vec<KeyEvent>,
+}
+
+/// A key that was pressed or released.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct KeyEvent {
+    /// Key code.
+    #[prost(uint32, required, tag = "1")]
+    pub(crate) code: u32,
+    /// Whether it is now down.
+    #[prost(bool, required, tag = "2")]
+    pub(crate) down: bool,
+    /// Modifier keys held, none here.
+    #[prost(uint32, required, tag = "3")]
+    pub(crate) meta_state: u32,
+}
+
+/// Turns of one report.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct RelativeEvents {
+    /// In the order they happened.
+    #[prost(message, repeated, tag = "1")]
+    pub(crate) events: Vec<RelativeEvent>,
+}
+
+/// A turn of a knob.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct RelativeEvent {
+    /// Key code of the knob.
+    #[prost(uint32, required, tag = "1")]
+    pub(crate) code: u32,
+    /// Steps: positive is clockwise.
+    #[prost(int32, required, tag = "2")]
+    pub(crate) delta: i32,
 }
 
 /// State of the touchscreen after one change.

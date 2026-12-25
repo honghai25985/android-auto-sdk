@@ -18,8 +18,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use aa_adapter_gstreamer::GstDisplay;
+use aa_core::Key;
 use aa_core::{TouchAction, TouchPointer};
-use aa_platform::{TouchSample, TouchSource, VideoError, VideoOutput};
+use aa_platform::{KeySample, KeySource, TouchSample, TouchSource, VideoError, VideoOutput};
 use gstreamer::prelude::*;
 use gstreamer_video::video_event::NavigationEvent;
 
@@ -292,4 +293,32 @@ fn a_link_failure_names_the_pipeline() {
         matches!(&refused, Err(VideoError::Closed(reason)) if reason.contains(description)),
         "{refused:?}"
     );
+}
+
+/// A key pressed on the window is reported, and one from before a reset is not.
+///
+/// Test case: TC-276
+/// Verifies: F-14, F-07
+#[test]
+fn window_keys_are_reported() {
+    let mut display = GstDisplay::new("fakesink", 800, 480).expect("display");
+    let sink = display.pipeline().by_name("screen").expect("sink");
+    let pad = sink.static_pad("sink").expect("pad");
+    display.push(STREAM, Some(1)).expect("push");
+    wait_until(|| pad.current_caps().is_some());
+    let _ = pad.push_event(NavigationEvent::new_key_press("Home").build());
+    display.reset_keys();
+    assert_eq!(display.poll_key(), None);
+    let _ = pad.push_event(NavigationEvent::new_key_press("Escape").build());
+    let _ = pad.push_event(NavigationEvent::new_key_release("Escape").build());
+    for down in [true, false] {
+        let mut sample = None;
+        // A release is held back for a moment.
+        wait_until(|| {
+            sample = display.poll_key();
+            sample.is_some()
+        });
+        let key = Key::Back;
+        assert_eq!(sample, Some(KeySample::Key { key, down }));
+    }
 }

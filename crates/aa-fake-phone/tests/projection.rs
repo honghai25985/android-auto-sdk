@@ -1,5 +1,6 @@
 //! Tests of the phone that projects: it opens the video and touch channels,
-//! sends its picture and reports the touches it receives.
+//! sends its picture and reports the touches, keys and knob turns it
+//! receives.
 //!
 //! Responsibilities: a projection between the core and the fake phone.
 //!
@@ -18,8 +19,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use aa_core::{
-    Engine, Event, FrameRate, HeadUnit, Limits, Resolution, Service, TouchAction, TouchPointer,
-    VideoConfig,
+    Engine, Event, FrameRate, HeadUnit, Key, Limits, Resolution, Service, TouchAction,
+    TouchPointer, VideoConfig,
 };
 use aa_fake_phone::{FakeError, FakePhone, Script, serve};
 use aa_tls::TlsClient;
@@ -46,10 +47,10 @@ fn pump(engine: &mut Engine, phone: &mut FakePhone) -> Vec<Event> {
 }
 
 /// A projecting phone opens its channels, starts its video, sends the picture
-/// each time it is asked to and reports a touch.
+/// each time it is asked to and reports a touch, a key and a turn of the knob.
 ///
 /// Test case: TC-220
-/// Verifies: I-05, F-08, F-09
+/// Verifies: I-05, F-08, F-09, F-14
 #[test]
 fn phone_projects_and_reports_touches() {
     let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
@@ -60,7 +61,8 @@ fn phone_projects_and_reports_touches() {
     .expect("credentials");
     let mut head_unit = HeadUnit::default();
     let video = VideoConfig::new(Resolution::R800x480, FrameRate::Fps30, 140);
-    head_unit.services = vec![Service::video(2, video), Service::touch(3, 800, 480)];
+    let input = Service::touch(3, 800, 480).with_keys(&[Key::Home, Key::Rotary]);
+    head_unit.services = vec![Service::video(2, video), input];
     let tls = client.connect().expect("connect");
     let mut engine = Engine::new(Limits::default(), head_unit, tls, Instant::now());
 
@@ -97,7 +99,15 @@ fn phone_projects_and_reports_touches() {
         .send_touch(TouchAction::Down, 0, &[pointer], Instant::now())
         .expect("touch");
     pump(&mut engine, &mut phone);
-    assert_eq!(*touches.lock().expect("lock"), ["down 0 at 4,2"]);
+    engine
+        .send_key(Key::Home, true, Instant::now())
+        .expect("key");
+    engine.send_rotary(-1, Instant::now()).expect("turn");
+    pump(&mut engine, &mut phone);
+    assert_eq!(
+        *touches.lock().expect("lock"),
+        ["down 0 at 4,2", "key 3 down", "turn -1"]
+    );
 }
 
 /// A stream without access unit delimiters cannot be split into pictures.

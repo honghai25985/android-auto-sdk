@@ -321,10 +321,10 @@ impl fmt::Debug for Event {
     }
 }
 
-/// Why [`Engine::send_message`] or [`Engine::send_touch`] did not queue a
-/// message.
+/// Why [`Engine::send_message`], [`Engine::send_touch`],
+/// [`Engine::send_key`] or [`Engine::send_rotary`] did not queue a message.
 ///
-/// Satisfies: F-03, F-09, DS-09, DS-10
+/// Satisfies: F-03, F-09, F-14, DS-09, DS-10
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SendError {
@@ -333,6 +333,9 @@ pub enum SendError {
     /// The touch has no pointer or too many, names none of them as the one
     /// that changed, or lies outside the advertised size.
     InvalidTouch,
+    /// The key is not one that the input service offers, or cannot be sent
+    /// this way.
+    KeyNotOffered,
     /// The session ended, possibly because of this message (see the last
     /// [`Event::Closed`]), or is ending with a goodbye.
     Closed,
@@ -348,6 +351,7 @@ impl fmt::Display for SendError {
         f.write_str(match self {
             Self::ChannelNotOpen => "the channel is not open",
             Self::InvalidTouch => "the touch is not valid",
+            Self::KeyNotOffered => "the key is not offered",
             Self::Closed => "the session is closed",
         })
     }

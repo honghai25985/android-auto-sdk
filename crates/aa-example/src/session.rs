@@ -1,7 +1,7 @@
 //! The `run` command: projection sessions with a phone, over USB or TCP.
 //!
 //! Responsibilities: loading the credentials, connecting, showing the video,
-//! playing the audio, sending recorded sound and touches, printing what happens and stopping on a line of input or a
+//! playing the audio, sending recorded sound, touches and keys, printing what happens and stopping on a line of input or a
 //! closed window.
 //!
 //! Does not own: the session and reconnection (see `aa-runtime`), TLS, the
@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use aa_adapter_gstreamer::WINDOW_KEYS;
 use aa_adapter_usb::{AccessoryIdentity, NusbBus, UsbId, open_accessory, recover_accessory};
 use aa_core::{
     AudioStream, Engine, Event, FrameRate, HeadUnit, Limits, Resolution, Service, TlsError,
@@ -30,7 +31,9 @@ use aa_core::{
 };
 #[cfg(feature = "gstreamer")]
 use aa_platform::{AudioError, AudioOutput};
-use aa_platform::{AudioInput, TouchSource, Transport, VideoError, VideoOutput};
+use aa_platform::{
+    AudioInput, KeySample, KeySource, TouchSource, Transport, VideoError, VideoOutput,
+};
 use aa_runtime::{Attempt, Host, Options, Report, run};
 use aa_tls::TlsClient;
 
@@ -76,10 +79,10 @@ const KEPT_UP: Duration = Duration::from_secs(60);
 /// turns. Project default.
 const MAX_RECORDED_A_TURN: u32 = 100;
 
-/// A window: where the video goes and touches come from.
-pub(crate) trait Screen: VideoOutput + TouchSource {}
+/// A window: where the video goes and touches and keys come from.
+pub(crate) trait Screen: VideoOutput + TouchSource + KeySource {}
 
-impl<T: VideoOutput + TouchSource> Screen for T {}
+impl<T: VideoOutput + TouchSource + KeySource> Screen for T {}
 
 /// Where the phone is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -317,7 +320,7 @@ impl Host for App {
             head_unit.services = vec![
                 Service::sensors(SENSOR_CHANNEL),
                 Service::video(VIDEO_CHANNEL, video),
-                Service::touch(TOUCH_CHANNEL, width, height),
+                Service::touch(TOUCH_CHANNEL, width, height).with_keys(WINDOW_KEYS),
                 Service::audio(MEDIA_CHANNEL, AudioStream::Media),
                 Service::audio(SPEECH_CHANNEL, AudioStream::Speech),
                 Service::audio(SYSTEM_CHANNEL, AudioStream::System),
@@ -328,6 +331,7 @@ impl Host for App {
         self.video_since = None;
         if let Some(screen) = &mut self.screen {
             screen.reset_touch();
+            screen.reset_keys();
         }
         if let Some(sound) = &mut self.sound {
             sound.reset();
@@ -358,6 +362,14 @@ impl Host for App {
             // A touch before the phone listens or after the session is lost
             // has nowhere to go.
             let _ = engine.send_touch(touch.action, touch.action_index, &touch.pointers, now);
+        }
+        while let Some(sample) = screen.poll_key() {
+            // As for touches.
+            let _ = match sample {
+                KeySample::Key { key, down } => engine.send_key(key, down, now),
+                KeySample::Rotary(steps) => engine.send_rotary(steps, now),
+                _ => Ok(()),
+            };
         }
     }
 
@@ -529,7 +541,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::rc::Rc;
 
-    use aa_core::{CloseReason, Event, TouchAction, TouchPointer};
+    use aa_core::{CloseReason, Event, Key, TouchAction, TouchPointer};
     use aa_fake_phone::{FakePhone, Script};
     use aa_platform::{AudioError, TouchSample, TransportError};
     use rcgen::generate_simple_self_signed;
@@ -551,6 +563,8 @@ mod tests {
         broken: Option<VideoError>,
         /// Times the touches were reset.
         resets: u32,
+        /// Key events that wait.
+        keys: VecDeque<KeySample>,
     }
 
     /// A stand-in for the window that the test can still read.
@@ -602,6 +616,18 @@ mod tests {
             let mut window = self.0.borrow_mut();
             window.touches.clear();
             window.resets += 1;
+        }
+    }
+
+    impl KeySource for FakeScreen {
+        /// Returns the next waiting key event.
+        fn poll_key(&mut self) -> Option<KeySample> {
+            self.0.borrow_mut().keys.pop_front()
+        }
+
+        /// Drops the waiting key events.
+        fn reset_keys(&mut self) {
+            self.0.borrow_mut().keys.clear();
         }
     }
 
@@ -676,6 +702,27 @@ mod tests {
         assert!(matches!(
             phone.received().as_slice(),
             [(TOUCH_CHANNEL, 0x8001, _)]
+        ));
+    }
+
+    /// A key and a turn of the knob of the window reach the phone.
+    ///
+    /// Test case: TC-277
+    /// Verifies: F-14
+    #[test]
+    fn keys_reach_the_phone() {
+        let (mut app, mut engine, mut phone, window) = running();
+        window.borrow_mut().keys.extend([
+            KeySample::Key {
+                key: Key::Home,
+                down: true,
+            },
+            KeySample::Rotary(1),
+        ]);
+        pump(&mut app, &mut engine, &mut phone);
+        assert!(matches!(
+            phone.received().as_slice(),
+            [(TOUCH_CHANNEL, 0x8001, _), (TOUCH_CHANNEL, 0x8001, _)]
         ));
     }
 

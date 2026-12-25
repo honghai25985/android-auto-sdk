@@ -16,15 +16,16 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::Instant;
 
-use aa_platform::{TouchSample, TouchSource, VideoError, VideoOutput};
+use aa_platform::{KeySample, KeySource, TouchSample, TouchSource, VideoError, VideoOutput};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app::AppSrc;
 use gstreamer_video::video_event::NavigationEvent;
 
 use crate::part::{Ends, failure, part};
-use crate::{PointerEvent, TouchTracker};
+use crate::{KeyTracker, PointerEvent, TouchTracker};
 
 /// Most bytes of video that wait to be decoded (4 MiB, the largest message of
 /// the core by default). Project default.
@@ -35,7 +36,7 @@ const MAX_WAITING_EVENTS: usize = 256;
 /// Number of the mouse button that touches: the first.
 const FIRST_BUTTON: i32 = 1;
 
-/// A window that shows the phone's video and takes touches on it.
+/// A window that shows the phone's video and takes touches and keys on it.
 ///
 /// Owns its pipeline and stops it when dropped. `Send`, not `Sync`.
 ///
@@ -53,7 +54,7 @@ const FIRST_BUTTON: i32 = 1;
 /// # Ok::<(), aa_platform::VideoError>(())
 /// ```
 ///
-/// Satisfies: F-08, F-09, DS-11
+/// Satisfies: F-08, F-09, F-14, DS-11
 pub struct GstDisplay {
     /// Decodes and shows.
     pipeline: gst::Pipeline,
@@ -69,6 +70,14 @@ pub struct GstDisplay {
     tracker: TouchTracker,
     /// Touches made from events and not yet taken.
     touches: VecDeque<TouchSample>,
+    /// Presses (`true`) and releases of named window keys.
+    pressed: Receiver<(String, bool)>,
+    /// Set when a press or release was dropped.
+    keys_lost: Arc<AtomicBool>,
+    /// The keys that are held.
+    keys: KeyTracker,
+    /// Key events made and not yet taken.
+    samples: VecDeque<KeySample>,
     /// Why the pipeline failed, once it has.
     failure: Option<String>,
 }
@@ -120,7 +129,17 @@ impl GstDisplay {
         let (pipeline, source, sinks) = build_pipeline(description)?;
         let (sender, events) = sync_channel(MAX_WAITING_EVENTS);
         let lost = Arc::new(AtomicBool::new(false));
-        forward_events(&source, sender, Arc::clone(&lost))?;
+        let (key_sender, pressed) = sync_channel(MAX_WAITING_EVENTS);
+        let keys_lost = Arc::new(AtomicBool::new(false));
+        forward_events(
+            &source,
+            Events {
+                pointers: sender,
+                pointers_lost: Arc::clone(&lost),
+                keys: key_sender,
+                keys_lost: Arc::clone(&keys_lost),
+            },
+        )?;
         let display = Self {
             pipeline,
             source,
@@ -129,6 +148,10 @@ impl GstDisplay {
             sinks,
             tracker: TouchTracker::new(width, height),
             touches: VecDeque::new(),
+            pressed,
+            keys_lost,
+            keys: KeyTracker::default(),
+            samples: VecDeque::new(),
             failure: None,
         };
         display.set_state(gst::State::Playing)?;
@@ -260,6 +283,34 @@ impl TouchSource for GstDisplay {
     }
 }
 
+impl KeySource for GstDisplay {
+    /// Returns the oldest key event that waits, or `None`.
+    ///
+    /// Satisfies: F-14, DS-11
+    fn poll_key(&mut self) -> Option<KeySample> {
+        let now = Instant::now();
+        while let Ok((name, down)) = self.pressed.try_recv() {
+            self.samples.extend(self.keys.handle(&name, down, now));
+        }
+        // After the queue, so that the press of a repeat is seen first.
+        self.samples.extend(self.keys.due(now));
+        if self.keys_lost.swap(false, Ordering::Relaxed) {
+            self.samples.extend(self.keys.release_all());
+        }
+        self.samples.pop_front()
+    }
+
+    /// Drops the held keys and the events that wait.
+    ///
+    /// Satisfies: F-07, F-14, DS-11
+    fn reset_keys(&mut self) {
+        while self.pressed.try_recv().is_ok() {}
+        self.keys_lost.store(false, Ordering::Relaxed);
+        self.keys = KeyTracker::default();
+        self.samples.clear();
+    }
+}
+
 impl Drop for GstDisplay {
     /// Stops the pipeline and closes its window.
     fn drop(&mut self) {
@@ -315,30 +366,54 @@ fn closed(reason: impl fmt::Display) -> VideoError {
     VideoError::Closed(reason.to_string())
 }
 
-/// Sends the pointer events that travel up to `source` to `sender`. They are
-/// dropped while the queue is full, and `lost` is set.
+/// Where the window events go. Each queue has a flag that is set when one of
+/// its events was dropped because it was full.
+struct Events {
+    /// Pointer events.
+    pointers: SyncSender<PointerEvent>,
+    /// Set for a dropped pointer event.
+    pointers_lost: Arc<AtomicBool>,
+    /// Presses (`true`) and releases of named keys.
+    keys: SyncSender<(String, bool)>,
+    /// Set for a dropped key event.
+    keys_lost: Arc<AtomicBool>,
+}
+
+impl Events {
+    /// Queues what `event` says about a pointer or a key, without waiting:
+    /// `GStreamer`'s thread must not be held up.
+    fn send(&self, event: &NavigationEvent) {
+        if let Some(pointer) = pointer_event(event)
+            && self.pointers.try_send(pointer).is_err()
+        {
+            self.pointers_lost.store(true, Ordering::Relaxed);
+        }
+        let key = match event {
+            NavigationEvent::KeyPress { key, .. } => (key, true),
+            NavigationEvent::KeyRelease { key, .. } => (key, false),
+            _ => return,
+        };
+        if self.keys.try_send((key.0.clone(), key.1)).is_err() {
+            self.keys_lost.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Sends the pointer and key events that travel up to `source` to `events`.
 ///
 /// # Errors
 ///
 /// [`VideoError::Closed`] if `source` cannot be watched.
-fn forward_events(
-    source: &AppSrc,
-    sender: SyncSender<PointerEvent>,
-    lost: Arc<AtomicBool>,
-) -> Result<(), VideoError> {
+fn forward_events(source: &AppSrc, events: Events) -> Result<(), VideoError> {
     let pad = source
         .static_pad("src")
         .ok_or_else(|| closed("the source has no output"))?;
     pad.add_probe(gst::PadProbeType::EVENT_UPSTREAM, move |_, info| {
         let event = info
             .event()
-            .and_then(|event| NavigationEvent::parse(event).ok())
-            .and_then(|event| pointer_event(&event));
+            .and_then(|event| NavigationEvent::parse(event).ok());
         if let Some(event) = event {
-            // See above; the caller must not hold GStreamer's thread up.
-            if sender.try_send(event).is_err() {
-                lost.store(true, Ordering::Relaxed);
-            }
+            events.send(&event);
         }
         gst::PadProbeReturn::Ok
     })
