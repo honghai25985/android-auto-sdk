@@ -7,7 +7,7 @@
 //!
 //! Does not own: I/O, transports, decoding, rendering or hardware policy.
 //!
-//! Dependencies: the standard library only.
+//! Dependencies: `prost`.
 //!
 //! Constraints: no `unsafe` code.
 
@@ -16,6 +16,7 @@
 mod engine;
 mod error;
 mod limits;
+mod messages;
 mod tls;
 
 pub mod wire;

@@ -86,7 +86,7 @@ flowchart TD
     Ifaces --> Core
 ```
 
-The dependency rule: the core depends on no OS, transport, multimedia or GUI crate. OS and board code must live only in adapter crates and example applications. PC and Raspberry Pi builds differ only there and in configuration.
+The dependency rule: the core depends on no OS, transport, multimedia or GUI crate. Its only dependency is `prost`, for protobuf encoding. OS and board code must live only in adapter crates and example applications. PC and Raspberry Pi builds differ only there and in configuration.
 
 - Adapters implement the interfaces: transport (the `nusb` USB library, TCP), video and audio (GStreamer, ALSA), input, microphone, storage and logging.
 - An interface is added in the milestone that first needs it. Vehicle sensor, Bluetooth and wireless interfaces arrive in M6 unless a session needs them earlier.

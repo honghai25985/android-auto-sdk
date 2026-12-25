@@ -53,7 +53,7 @@ Exit status 0 means that all gates pass. The script stops at the first failure. 
 4. The documentation build, without warnings.
 5. All tests of the workspace.
 6. `docs/traceability.md` matches its sources. The sources follow the rules in [DS-06](architecture.md#ds-06-traceability), contain no unknown ID and use each ID once, and finished milestones have no gap. Run `cargo xtask trace` to update the file.
-7. `aa-core` has no normal dependency on another crate (I-04).
+7. The normal dependencies of `aa-core` are `prost` and what it needs, and the check of this passes its own test (I-04).
 8. The workspace cross-compiles for ARM64 (I-03).
 9. `Cargo.lock` and `fuzz/Cargo.lock` match their manifests, and the workspace builds with Rust 1.94 without network access after the dependencies are downloaded (I-06). The lock files are checked before any other cargo command.
 10. Every dependency of the workspace and of `fuzz/` has a license that `deny.toml` allows, and comes from crates.io (Q-05).
@@ -111,7 +111,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | I-01 | Review: the SDK is a Rust API only, with no C or C++ API, and its crates have version 0.2.0. `scripts/release-check.sh` compares the API with the latest release tag. | pass |
 | I-02 | Review of the public items of `aa-core`, `aa-platform`, `aa-adapter-tcp` and `aa-adapter-usb`: ownership, thread safety, blocking and cancellation are stated or follow from the type. The API has no callbacks; `aa-core` reports owned events that the caller polls. | pass |
 | I-03 | `scripts/release-check.sh` built the workspace for x86_64 and cross-compiled it for `aarch64-unknown-linux-gnu`. A manual `file target/aarch64-unknown-linux-gnu/debug/aa-example` reported an ARM aarch64 executable; no script checks this. Nothing ran on ARM64 hardware. | pass |
-| I-04 | `scripts/check-core-deps.sh`: `aa-core` has no normal dependency, for all targets and features. | pass |
+| I-04 | `scripts/check-core-deps.sh`: the normal dependencies of `aa-core`, for all targets and features, are `prost` and the crates it needs. None is an OS, board, multimedia or GUI crate. | pass |
 | I-06 | `cargo +1.94 build --workspace --offline --locked` into an empty target directory, after `cargo fetch --locked`. The network stayed connected; `--offline` stops cargo from using it. | pass |
 | Q-03 | `scripts/release-check.sh`: all workspace tests, including documentation tests, passed under AddressSanitizer with leak detection on the nightly toolchain, and 60 s fuzz runs of `engine_receive` and `wire_decode` found no error. Scope: AddressSanitizer finds memory errors and leaks, not every kind of undefined behavior. No other sanitizer and no Miri ran, the standard library was not instrumented, and no test used a USB device. The workspace forbids `unsafe` code; dependencies contain some. | pass |
 | Q-05 | `scripts/release-check.sh`: `cargo deny check licenses sources` passed and `cargo deny list` listed the license of every dependency, for the workspace and `fuzz/`. | pass |
