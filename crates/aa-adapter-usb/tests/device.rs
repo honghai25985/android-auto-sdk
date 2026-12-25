@@ -342,10 +342,30 @@ fn listed_accessory_not_ready_is_retried() {
 #[test]
 fn recovery_resets_only_an_accessory() {
     let bus = FakeBus::new(vec![vec![PHONE, ACCESSORY]]);
-    recover_accessory(&bus).unwrap();
+    recover_accessory(&bus, TIMEOUT).unwrap();
     assert_eq!(bus.calls.into_inner(), [Call::Reset(ACCESSORY)]);
 
     let none = FakeBus::new(vec![vec![PHONE]]);
-    recover_accessory(&none).unwrap();
+    recover_accessory(&none, TIMEOUT).unwrap();
     assert_eq!(none.calls.into_inner(), []);
+}
+
+/// A reset device can be gone for a moment, so recovery waits until it is
+/// listed again, and no longer than its limit.
+///
+/// Test case: TC-168
+/// Verifies: F-07
+#[test]
+fn recovery_waits_for_the_accessory_to_return() {
+    let bus = FakeBus::new(vec![vec![ACCESSORY], vec![], vec![ACCESSORY]]);
+    recover_accessory(&bus, TIMEOUT).unwrap();
+    assert_eq!(bus.listed.get(), 3);
+
+    // A phone that comes back in its normal mode is not waited for for ever.
+    let normal = FakeBus::new(vec![vec![ACCESSORY], vec![PHONE]]);
+    let start = Instant::now();
+    recover_accessory(&normal, SHORT).unwrap();
+    let elapsed = start.elapsed();
+    assert!(elapsed >= SHORT && elapsed < SHORT_BOUND, "{elapsed:?}");
+    assert_eq!(normal.calls.into_inner(), [Call::Reset(ACCESSORY)]);
 }

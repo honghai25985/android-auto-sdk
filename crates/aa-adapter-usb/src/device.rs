@@ -322,11 +322,16 @@ pub fn open_accessory(
 /// link whose session failed. Call it between dropping the old link and
 /// [`open_accessory`].
 ///
+/// A reset device can be gone for a moment. So this waits until an accessory
+/// is listed again, or until `timeout` passes, as when the phone comes back in
+/// its normal mode. Both are a success.
+///
 /// Input that was already on the way can still arrive on the new link.
 ///
 /// # Blocking and cancellation
 ///
-/// Blocks for the calls to `bus`; there is no cancellation.
+/// Blocks for the calls to `bus` plus at most `timeout`; there is no other
+/// cancellation.
 ///
 /// # Thread safety
 ///
@@ -340,16 +345,27 @@ pub fn open_accessory(
 ///
 /// ```no_run
 /// use aa_adapter_usb::{NusbBus, recover_accessory};
+/// use std::time::Duration;
 ///
-/// recover_accessory(&NusbBus)?;
+/// recover_accessory(&NusbBus, Duration::from_secs(10))?;
 /// # Ok::<(), aa_adapter_usb::AoaError>(())
 /// ```
 ///
 /// Satisfies: F-07, DS-04
-pub fn recover_accessory(bus: &impl Bus) -> Result<(), AoaError> {
-    match find_accessory(&bus.devices()?) {
-        Some(accessory) => bus.reset(accessory),
-        None => Ok(()),
+pub fn recover_accessory(bus: &impl Bus, timeout: Duration) -> Result<(), AoaError> {
+    let Some(accessory) = find_accessory(&bus.devices()?) else {
+        return Ok(());
+    };
+    bus.reset(accessory)?;
+    let start = Instant::now();
+    loop {
+        if find_accessory(&bus.devices()?).is_some() {
+            return Ok(());
+        }
+        let Some(left) = remaining(start, timeout) else {
+            return Ok(());
+        };
+        thread::sleep(left.min(POLL_INTERVAL));
     }
 }
 

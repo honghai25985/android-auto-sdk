@@ -133,7 +133,7 @@ sequenceDiagram
     A->>R: Connected transport
 ```
 
-After a failed session, the USB adapter must reset the phone that is in accessory mode before it connects again, because requests of the accessory protocol have no effect on it. Opening the accessory must be tried again until it succeeds or the time limit passes.
+After a failed session, the USB adapter must reset the phone that is in accessory mode before it connects again, because requests of the accessory protocol have no effect on it, and must wait a limited time for it to be listed again. Opening the accessory must be tried again until it succeeds or the time limit passes.
 
 ## DS-05 Quality gates and documentation
 

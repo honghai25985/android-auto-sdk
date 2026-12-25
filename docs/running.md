@@ -106,10 +106,11 @@ Events go to standard output, failures to standard error. No key, message conten
 | `VersionAgreed`, `Authenticated`, `ServicesAdvertised` | The session started |
 | `Closed(...)` | The session ended, with the reason |
 | `link lost: ...` | The connection failed |
+| `cannot reset the phone: ...` | The USB reset after a failed session did not work. The application still tries to connect |
 | `cannot connect: ...` | No connection; the reason follows |
 | `connecting again in ...` | The pause before the next attempt. It grows from 0.5 to 5 seconds until a session starts |
 
-The application ends when you press Enter, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than 10 seconds. If its standard input is closed, only killing the process ends it.
+The application ends when you press Enter, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than 20 seconds after a failed session. If its standard input is closed, only killing the process ends it.
 
 ## Errors
 

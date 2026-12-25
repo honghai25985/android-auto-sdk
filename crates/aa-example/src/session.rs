@@ -65,7 +65,8 @@ impl Host for App {
     type Error = String;
 
     /// Connects over TCP, or switches the phone to accessory mode and opens
-    /// it, resetting it first after a failure.
+    /// it, resetting it first after a failure. A reset that fails is printed,
+    /// and the phone is opened all the same.
     ///
     /// # Errors
     ///
@@ -76,8 +77,10 @@ impl Host for App {
                 aa_adapter_tcp::connect(address, TCP_TIMEOUT).map_err(|e| e.to_string())
             }
             Link::Usb(phone) => {
-                if attempt == Attempt::Recover {
-                    recover_accessory(&NusbBus).map_err(|e| e.to_string())?;
+                if attempt == Attempt::Recover
+                    && let Err(error) = recover_accessory(&NusbBus, USB_TIMEOUT)
+                {
+                    eprintln!("cannot reset the phone: {error}");
                 }
                 open_accessory(&NusbBus, phone, &AccessoryIdentity::default(), USB_TIMEOUT)
                     .map_err(|e| e.to_string())
