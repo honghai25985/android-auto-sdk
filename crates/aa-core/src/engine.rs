@@ -61,6 +61,10 @@ const DISCOVERY_RESPONSE: u16 = 6;
 const CHANNEL_OPEN_REQUEST: u16 = 7;
 /// Message ID of a channel open response (LIVI; unverified).
 const CHANNEL_OPEN_RESPONSE: u16 = 8;
+/// Message ID of a channel close notification (`control.proto` of LIVI at
+/// `85a9bd2`). That it comes on the channel that closes, with the control flag
+/// as the open request does, is unverified.
+const CHANNEL_CLOSE: u16 = 9;
 /// Message ID of a ping request (LIVI; unverified).
 const PING_REQUEST: u16 = 11;
 /// Message ID of a ping response (LIVI; unverified).
@@ -125,7 +129,8 @@ pub enum Event {
     Authenticated,
     /// The phone asked for the services and the answer was queued.
     ServicesAdvertised,
-    /// The phone opened the channel of a service.
+    /// The phone opened the channel of a service. It may close it and open it
+    /// again; [`send_message`](Engine::send_message) fails in between.
     ChannelOpened {
         /// Number of the channel and of the service.
         channel: u8,
@@ -331,7 +336,7 @@ impl fmt::Debug for Event {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SendError {
-    /// The phone has not opened the channel.
+    /// The channel is not open.
     ChannelNotOpen,
     /// The touch has no pointer or too many, names none of them as the one
     /// that changed, or lies outside the advertised size.
@@ -661,7 +666,8 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// [`SendError::ChannelNotOpen`] before the phone opened `channel`.
+    /// [`SendError::ChannelNotOpen`] before the phone opened `channel`, or after it
+    /// closed it.
     /// [`SendError::Closed`] after the session ended, and if this message ends
     /// it, because it passes [`Limits::max_pending_transmit_bytes`] or cannot
     /// be encrypted.
@@ -964,6 +970,10 @@ impl Engine {
             (false, ..) | (true, true, CHANNEL_OPEN_REQUEST) => {
                 Err(CloseReason::UnexpectedMessage { channel, id })
             }
+            (true, true, CHANNEL_CLOSE) => {
+                self.on_channel_close(channel, body.len());
+                Ok(())
+            }
             (true, true, _) => {
                 self.ignore(channel, id, body.len());
                 Ok(())
@@ -1006,6 +1016,16 @@ impl Engine {
         self.open_channels.insert(channel);
         self.report(Event::ChannelOpened { channel });
         Ok(())
+    }
+
+    /// Closes `channel`, so that the phone can open it again, and ends what
+    /// its service was doing. A service that the engine does not run is
+    /// reported as not handled, with the `len` of the message body.
+    fn on_channel_close(&mut self, channel: u8, len: usize) {
+        self.open_channels.remove(&channel);
+        if !self.end_service(channel) {
+            self.ignore(channel, CHANNEL_CLOSE, len);
+        }
     }
 
     /// Reports a message that is not handled.

@@ -216,3 +216,26 @@ fn message_over_the_send_limit_closes() {
     assert_eq!(events(&mut engine), [Event::Closed(CloseReason::Overflow)]);
     assert!(sent(&mut engine).is_empty());
 }
+
+/// The close of a channel whose service the engine does not run is reported,
+/// and the channel takes no more messages.
+///
+/// Test case: TC-296
+/// Verifies: F-03
+#[test]
+fn a_closed_channel_of_an_unrun_service_is_reported() {
+    let mut engine = opened(Limits::default());
+    engine.receive(&frame(3, 0x0F, 9, &[]), now());
+    assert_eq!(
+        events(&mut engine),
+        [Event::Unhandled {
+            channel: 3,
+            id: 9,
+            len: 0
+        }]
+    );
+    assert_eq!(
+        engine.send_message(3, 0x8000, b""),
+        Err(SendError::ChannelNotOpen)
+    );
+}

@@ -208,7 +208,7 @@ impl Engine {
 
     /// Tells the caller that the microphone of `channel` is closed, if it was
     /// open.
-    fn close_microphone(&mut self, channel: u8) {
+    pub(super) fn close_microphone(&mut self, channel: u8) {
         if self.services.microphone == Some(channel) {
             self.services.microphone = None;
             self.report(Event::MicrophoneClosed { channel });

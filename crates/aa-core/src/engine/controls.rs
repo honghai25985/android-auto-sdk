@@ -120,6 +120,18 @@ pub(super) struct State {
     vehicle_values: BTreeMap<i32, SensorBatch>,
 }
 
+impl State {
+    /// Drops the subscriptions of the closed `channel`. The values stay.
+    pub(super) fn unsubscribe(&mut self, channel: u8) {
+        for slot in [&mut self.night_channel, &mut self.driving_channel] {
+            if *slot == Some(channel) {
+                *slot = None;
+            }
+        }
+        self.vehicle_channels.retain(|_, used| *used != channel);
+    }
+}
+
 /// Returns the descriptor of a touchscreen of `config`.
 pub(super) fn input_source(config: TouchConfig) -> InputSource {
     InputSource {
@@ -213,7 +225,7 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// [`SendError::ChannelNotOpen`] before the phone opened a touch channel,
+    /// [`SendError::ChannelNotOpen`] while no touch channel is open,
     /// [`SendError::InvalidTouch`] for no or more than 10 pointers, an index
     /// past them or a position outside the touchscreen, and
     /// [`SendError::Closed`] as [`send_message`](Self::send_message).
@@ -248,7 +260,7 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// [`SendError::ChannelNotOpen`] before the phone opened the input channel,
+    /// [`SendError::ChannelNotOpen`] while the input channel is not open,
     /// [`SendError::KeyNotOffered`] for a key that the service does not offer
     /// and for [`Key::Rotary`], and [`SendError::Closed`] as
     /// [`send_message`](Self::send_message).

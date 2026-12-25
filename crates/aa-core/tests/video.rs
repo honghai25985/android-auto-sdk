@@ -293,3 +293,27 @@ fn caller_decides_who_has_the_screen() {
         }]
     );
 }
+
+/// A closed video channel stops its video and is no longer told who has the
+/// screen.
+///
+/// Test case: TC-294
+/// Verifies: F-08
+#[test]
+fn a_closed_video_channel_stops() {
+    let mut engine = running(Limits::default(), vec![video()]);
+    engine.receive(&frame(VIDEO, 0x8000, &[0x08, 0x03]), now());
+    engine.receive(&frame(VIDEO, 0x8001, &[0x08, 0x01, 0x10, 0x00]), now());
+    events(&mut engine);
+    sent(&mut engine);
+    let mut close = frame(VIDEO, 9, &[]);
+    // Message 9 with the control flag.
+    close[1] = 0x0F;
+    engine.receive(&close, now());
+    assert_eq!(
+        events(&mut engine),
+        [Event::VideoStopped { channel: VIDEO }]
+    );
+    engine.set_video_focus(false);
+    assert_eq!(sent(&mut engine), Vec::<Vec<u8>>::new());
+}

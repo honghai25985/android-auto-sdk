@@ -1,7 +1,8 @@
 //! The dispatch to the services that the engine runs, their descriptors and
 //! the video service.
 //!
-//! Responsibilities: the descriptors of all services and the video channel.
+//! Responsibilities: the descriptors of all services, the video channel, and
+//! ending what a service was doing when its channel closes.
 //!
 //! Does not own: opening channels, encryption or the session (see the engine),
 //! input and sensors (see `controls`), audio (see `audio`), or decoding the
@@ -175,6 +176,34 @@ impl Engine {
                 Ok(())
             }
         }
+    }
+
+    /// Forgets what the service of the closed `channel` was doing and reports
+    /// the stream or microphone that this ends. Returns `false` if the engine
+    /// does not run the service.
+    ///
+    /// Satisfies: F-03, DS-10
+    pub(super) fn end_service(&mut self, channel: u8) -> bool {
+        let streaming = self.services.streams.remove(&channel).is_some();
+        match self.service_kind(channel) {
+            Some(ServiceKind::Video(_)) => {
+                self.services.video_channels.remove(&channel);
+                if streaming {
+                    self.report(Event::VideoStopped { channel });
+                }
+            }
+            Some(ServiceKind::Audio(stream)) => {
+                if streaming {
+                    self.report(Event::AudioStopped { channel, stream });
+                }
+            }
+            Some(ServiceKind::Microphone) => self.close_microphone(channel),
+            Some(ServiceKind::Touch(_) | ServiceKind::Sensors) => {
+                self.services.controls.unsubscribe(channel);
+            }
+            Some(ServiceKind::Opaque) | None => return false,
+        }
+        true
     }
 
     /// Returns what the service of number `id` does. The first entry of a
