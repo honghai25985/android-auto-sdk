@@ -179,7 +179,7 @@ The core must be a single-threaded state machine that performs no input or outpu
 | Core owns an event loop | Easier to integrate. Harder to test; threads leak into the core. |
 | One thread per channel | Parallel processing. Most complex; ordering bugs are likely. |
 
-Protocol sources are the public AOA documentation, then the GPL-3.0 projects [aasdk](https://github.com/f1xpl/aasdk), [openauto](https://github.com/f1xpl/openauto) and [LIVI](https://github.com/f-io/LIVI). Each protocol fact must record its source. Those projects are a reference, not a base to fork: they run their own asynchronous I/O. Parts of the LIVI `livi-aa` crate and its message definitions may be adapted, with its copyright notices and the attribution in its `NOTICE` file.
+Protocol sources are the public AOA documentation, then GPL-3.0 projects such as [aasdk](https://github.com/f1xpl/aasdk) and [openauto](https://github.com/f1xpl/openauto). Each protocol fact must record its source in the code that uses it. Those projects are a reference, not a base to fork: they run their own asynchronous I/O. Code and message definitions may be adapted from the project that the [README](../README.md) credits, with the copyright notices and attribution that its license requires.
 
 ## DS-03 Transport
 
@@ -298,7 +298,7 @@ The link carries frames. A channel is a numbered stream of messages that shares 
 - A continuation without a first frame, and a first frame while the channel has an unfinished message, must be rejected.
 - Frames of different channels may interleave. Frames of one message must keep the same control and encrypted flags.
 
-Source: [LIVI](https://github.com/f-io/LIVI) at `85a9bd2` and [aasdk](https://github.com/f1xpl/aasdk) at `046b3b3`. See [Need to Confirm](#need-to-confirm), item 6.
+Source: [aasdk](https://github.com/f1xpl/aasdk) at `046b3b3`, and the sources in the code comments. See [Need to Confirm](#need-to-confirm), item 6.
 
 ## DS-09 Session
 
@@ -374,7 +374,7 @@ Limits and reporting:
 - After a TLS failure the TLS alert must stay ready to send.
 - The runner must let its host act on the running session at least every 10 ms, so that input is not held back.
 
-Source: LIVI at `85a9bd2` and aasdk at `046b3b3`. See [Need to Confirm](#need-to-confirm), item 2.
+Source: aasdk at `046b3b3`, and the sources in the code comments. See [Need to Confirm](#need-to-confirm), item 2.
 
 ## DS-10 Services
 
@@ -391,7 +391,7 @@ flowchart LR
     Core --- Mic["Microphone"]
 ```
 
-The head unit must offer the audio outputs and the microphone, because openauto and LIVI always offer them.
+The head unit must offer the audio outputs and the microphone, because openauto always offers them.
 
 ### Video
 
@@ -441,7 +441,7 @@ sequenceDiagram
 - A sensor request must be answered with the response and then the current value. Night mode and driving status must be sent again when the caller changes them.
 - A request for a sensor that is not offered must not be answered.
 - Driving status is unrestricted until the caller restricts it. A caller that knows the vehicle state must set it in every new session, or the phone allows everything while the vehicle moves.
-- F-10 asks for these sensors if the protocol needs them. openauto and LIVI offer them, so this project treats them as required. No phone has confirmed it.
+- F-10 asks for these sensors if the protocol needs them. openauto offers them, so this project treats them as required. No phone has confirmed it.
 
 ### Audio and focus
 
@@ -494,7 +494,7 @@ sequenceDiagram
 - Recorded sound must be refused while it is closed.
 - Nothing may be recorded unless the phone has the microphone open. A session that ends must stop the recording.
 
-Sources: LIVI at `85a9bd2`; openauto at `aa90412` (`ServiceFactory.cpp`, `AudioService.cpp`, `AudioInputService.cpp`, `AndroidAutoEntity.cpp`, `VideoService.cpp`, `SensorService.cpp`, `InputService.cpp`); aasdk at `046b3b3` for the value 31. openauto and LIVI differ in the microphone response; LIVI's is used. See [Need to Confirm](#need-to-confirm), items 9 and 10.
+Sources: the code comments; openauto at `aa90412` (`ServiceFactory.cpp`, `AudioService.cpp`, `AudioInputService.cpp`, `AndroidAutoEntity.cpp`, `VideoService.cpp`, `SensorService.cpp`, `InputService.cpp`); aasdk at `046b3b3` for the value 31. The microphone response that is used differs from openauto's. See [Need to Confirm](#need-to-confirm), items 9 and 10.
 
 ## DS-11 Video window
 
