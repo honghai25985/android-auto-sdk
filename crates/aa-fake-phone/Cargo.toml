@@ -2,7 +2,7 @@
 # Responsibilities: package data, dependencies and lint inheritance of the
 #              test peer.
 # Does not own: the protocol layout, which aa-core defines.
-# Dependencies: aa-core, rustls with the ring provider, rcgen; aa-tls,
+# Dependencies: aa-core, rustls with the ring provider, rcgen, prost; aa-tls,
 #              aa-runtime, aa-adapter-tcp and aa-platform for tests.
 # Consumer:    cargo, in tests of the SDK.
 # Constraints: for tests only; it verifies no real phone behaviour.
@@ -19,6 +19,8 @@ rust-version.workspace = true
 aa-core = { path = "../aa-core" }
 # TLS library. License: Apache-2.0 OR ISC OR MIT.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Reads the touch reports. License: Apache-2.0.
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 # Makes the throwaway certificate of the phone. License: MIT OR Apache-2.0.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 

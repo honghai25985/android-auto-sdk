@@ -9,13 +9,15 @@
 //! It shows that both sides of this project agree. It does not show that a
 //! real phone behaves this way.
 //!
-//! Responsibilities: the phone's messages and replies, the scripted faults and
-//! moving them over a connection that the caller opened.
+//! Responsibilities: the phone's messages and replies, the scripted faults,
+//! projecting a stream (see `projection`) and moving the messages over a
+//! connection that the caller opened.
 //!
 //! Does not own: opening connections, the frame layout, which `aa-core`
 //! defines, or the TLS server settings (see `verifier`).
 //!
-//! Dependencies: `aa-core`, `rustls` with the `ring` provider, `rcgen`.
+//! Dependencies: `aa-core`, `rustls` with the `ring` provider, `rcgen`,
+//! `prost`.
 //!
 //! Constraints: no `unsafe` code; only [`serve`] does I/O; for tests only.
 //!
@@ -24,11 +26,13 @@
 
 #![forbid(unsafe_code)]
 
+mod projection;
 mod verifier;
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::time::{Duration, Instant};
 
 use aa_core::CoreError;
 use aa_core::wire::{
@@ -80,6 +84,9 @@ const BAD_FRAME: [u8; 6] = [0, 3, 0, 2, 0, 99];
 /// Bytes read from the connection at once by [`serve`]: the size of the
 /// most data one TLS record carries. The decoder joins frames that are split.
 const READ_BYTES: usize = 16 * 1024;
+/// Longest silence of a head unit that a projecting phone waits out. A head
+/// unit pings every 1.5 s, so this is long past a live one.
+const SILENCE: Duration = Duration::from_secs(30);
 /// Buffer limit of the phone, in bytes; far above what a test session sends.
 const LIMIT_BYTES: usize = 1024 * 1024;
 
@@ -143,6 +150,8 @@ pub enum FakeError {
     UnexpectedMessage(u16),
     /// The connection of [`serve`] failed.
     Io(io::ErrorKind),
+    /// A stream to project has no access unit delimiter.
+    Video,
 }
 
 impl fmt::Display for FakeError {
@@ -158,6 +167,7 @@ impl fmt::Display for FakeError {
             Self::Protocol(error) => write!(f, "bad input: {error}"),
             Self::UnexpectedMessage(id) => write!(f, "unexpected message with ID {id}"),
             Self::Io(kind) => write!(f, "connection failed: {kind}"),
+            Self::Video => f.write_str("the video has no access unit delimiter"),
         }
     }
 }
@@ -199,6 +209,8 @@ pub struct FakePhone {
     authenticated: bool,
     /// Whether the script has asked to close the connection.
     disconnected: bool,
+    /// What to project, if the phone does.
+    projection: Option<projection::Projection>,
 }
 
 impl FakePhone {
@@ -222,6 +234,7 @@ impl FakePhone {
             received: Vec::new(),
             authenticated: false,
             disconnected: false,
+            projection: None,
         })
     }
 
@@ -435,6 +448,10 @@ impl FakePhone {
                 _ => {}
             }
         }
+        self.project_on(channel, id, &body)?;
+        if (channel, id) == (CONTROL_CHANNEL, SERVICE_DISCOVERY_RESPONSE) {
+            self.open_projection()?;
+        }
         self.received.push((channel, id, body));
         match reply {
             Some((id, body)) => self.send_encrypted(CONTROL_CHANNEL, 0, id, &body),
@@ -550,7 +567,9 @@ impl FakePhone {
 /// head unit closes it or the script does. The caller then drops the stream.
 ///
 /// Blocks on the stream. Set its read timeout to bound the wait for a head
-/// unit that stays connected and quiet.
+/// unit that stays connected and quiet. A projecting phone sends 30 pictures a
+/// second and reads in between: set the timeout to 33 ms or less. Its expiry
+/// then ends the call only after 30 seconds without input.
 ///
 /// # Errors
 ///
@@ -578,7 +597,14 @@ impl FakePhone {
 pub fn serve(phone: &mut FakePhone, stream: &mut (impl Read + Write)) -> Result<(), FakeError> {
     let mut buf = vec![0; READ_BYTES];
     let mut refused = Ok(());
+    let picture = Duration::from_micros(projection::PICTURE_US);
+    let mut played = Instant::now();
+    let mut heard = Instant::now();
     loop {
+        if phone.projecting() && played.elapsed() >= picture {
+            played = Instant::now();
+            phone.play()?;
+        }
         while let Some(frame) = phone.poll_transmit() {
             if let Err(error) = stream.write_all(&frame) {
                 return refused.and(closed(&error));
@@ -589,8 +615,19 @@ pub fn serve(phone: &mut FakePhone, stream: &mut (impl Read + Write)) -> Result<
         }
         match stream.read(&mut buf) {
             Ok(0) => return Ok(()),
-            Ok(len) => refused = phone.receive(&buf[..len]),
+            Ok(len) => {
+                heard = Instant::now();
+                refused = phone.receive(&buf[..len]);
+            }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            // Time for the next picture.
+            Err(error)
+                if phone.projection.is_some()
+                    && heard.elapsed() < SILENCE
+                    && matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
             Err(error) => return closed(&error),
         }
     }

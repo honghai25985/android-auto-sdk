@@ -1,7 +1,7 @@
 //! The fake phone as a program, to try the head unit without a phone.
 //!
-//! Responsibilities: the command line, listening and serving one connection at
-//! a time.
+//! Responsibilities: the command line, reading the video file, listening,
+//! serving one connection at a time and printing the touches.
 //!
 //! Does not own: the phone's behavior (see the library).
 //!
@@ -13,7 +13,8 @@
 #![forbid(unsafe_code)]
 
 use std::env;
-use std::net::{SocketAddr, TcpListener};
+use std::fs;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -23,12 +24,14 @@ use rustls::pki_types::pem::PemObject;
 
 /// Shown when the command line is not understood.
 const USAGE: &str = "usage: aa-fake-phone --accept <head unit certificate.pem> --listen ip:port \
-[--script normal|incompatible-version|silent|goodbye|disconnect|bad-frame]";
+[--script normal|incompatible-version|silent|goodbye|disconnect|bad-frame] [--video <file.h264>]";
 /// Exit status for a wrong command line, as is common for Unix tools.
 const EXIT_USAGE: u8 = 2;
 /// Longest silence of a head unit before the phone takes the next connection.
 /// A head unit pings every 1.5 s, so this is long past a live one.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Wait for input of a projecting phone: short enough for 30 pictures a second.
+const PLAY_TIMEOUT: Duration = Duration::from_millis(10);
 
 /// What the command line asks for.
 struct Request {
@@ -38,6 +41,8 @@ struct Request {
     address: SocketAddr,
     /// What the phone does.
     script: Script,
+    /// File with the stream to project.
+    video: Option<String>,
 }
 
 /// Serves connections until the process is killed.
@@ -65,10 +70,12 @@ fn main() -> ExitCode {
 /// Returns what `args` ask for, or `None` if they are not understood.
 fn parse_args(args: &[String]) -> Option<Request> {
     let (mut certificate, mut address, mut script) = (None, None, Script::Normal);
+    let mut video = None;
     for pair in args.chunks(2) {
         let [option, value] = pair else { return None };
         match option.as_str() {
             "--accept" => certificate = Some(value.clone()),
+            "--video" => video = Some(value.clone()),
             "--listen" => address = Some(value.parse().ok()?),
             "--script" => {
                 script = match value.as_str() {
@@ -88,6 +95,7 @@ fn parse_args(args: &[String]) -> Option<Request> {
         certificate: certificate?,
         address: address?,
         script,
+        video,
     })
 }
 
@@ -99,24 +107,46 @@ fn parse_args(args: &[String]) -> Option<Request> {
 fn listen(request: &Request) -> Result<(), String> {
     let accepted = CertificateDer::from_pem_file(&request.certificate)
         .map_err(|error| format!("cannot read {}: {error}", request.certificate))?;
+    let video = match &request.video {
+        Some(file) => Some(fs::read(file).map_err(|error| format!("cannot read {file}: {error}"))?),
+        None => None,
+    };
     let listener = TcpListener::bind(request.address).map_err(|error| error.to_string())?;
     let address = listener.local_addr().map_err(|error| error.to_string())?;
     println!("listening on {address}");
     for stream in listener.incoming() {
         let ended = stream
             .map_err(|error| error.to_string())
-            .and_then(|mut stream| {
-                stream
-                    .set_read_timeout(Some(READ_TIMEOUT))
-                    .map_err(|error| error.to_string())?;
-                let mut phone = FakePhone::new(accepted.to_vec(), request.script)
-                    .map_err(|error| error.to_string())?;
-                serve(&mut phone, &mut stream).map_err(|error| error.to_string())
-            });
+            .and_then(|mut stream| speak(&mut stream, &accepted, request.script, video.as_deref()));
         match ended {
             Ok(()) => println!("connection ended"),
             Err(error) => println!("connection failed: {error}"),
         }
     }
     Ok(())
+}
+
+/// Speaks for a new phone on `stream`, projecting `video` if given and
+/// printing its touches.
+///
+/// # Errors
+///
+/// A message if the phone cannot be made or the connection fails.
+fn speak(
+    stream: &mut TcpStream,
+    accepted: &CertificateDer<'_>,
+    script: Script,
+    video: Option<&[u8]>,
+) -> Result<(), String> {
+    let timeout = video.map_or(READ_TIMEOUT, |_| PLAY_TIMEOUT);
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|error| error.to_string())?;
+    let mut phone = FakePhone::new(accepted.to_vec(), script).map_err(|error| error.to_string())?;
+    if let Some(video) = video {
+        phone
+            .project(video, |touch| println!("touch: {touch}"))
+            .map_err(|error| error.to_string())?;
+    }
+    serve(&mut phone, stream).map_err(|error| error.to_string())
 }
