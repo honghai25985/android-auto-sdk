@@ -358,7 +358,7 @@ impl Engine {
     /// A deadline that passed by `now` closes the session first, see
     /// [`tick`](Self::tick). May allocate; never blocks.
     ///
-    /// Satisfies: F-04, F-05, F-07, Q-01, DS-09
+    /// Satisfies: F-04, F-05, F-07, F-18, Q-01, DS-09
     pub fn receive(&mut self, bytes: &[u8], now: Instant) {
         self.tick(now);
         if self.state == State::Closed {
