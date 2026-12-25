@@ -111,3 +111,25 @@ fn unknown_sink_is_refused() {
     assert!(GstAudioOutput::new("nosuchsink", 16_000, 1).is_err());
     assert!(GstAudioOutput::new("fakesink ! fakesink", 16_000, 1).is_err());
 }
+
+/// Without a usable sink, `autoaudiosink` would play into nothing; that is
+/// refused.
+///
+/// Test case: TC-247
+/// Verifies: F-11
+#[test]
+fn a_missing_sound_device_is_reported() {
+    gstreamer::init().expect("init");
+    // Hides every real audio sink from this process; the other tests name
+    // their sink.
+    let sinks = gstreamer::ElementFactory::factories_with_type(
+        gstreamer::ElementFactoryType::AUDIOVIDEO_SINKS,
+        gstreamer::Rank::MARGINAL,
+    );
+    for sink in sinks {
+        if sink.name() != "autoaudiosink" {
+            sink.set_rank(gstreamer::Rank::NONE);
+        }
+    }
+    assert!(GstAudioOutput::new("autoaudiosink", 16_000, 1).is_err());
+}

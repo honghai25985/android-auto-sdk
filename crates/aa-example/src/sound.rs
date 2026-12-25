@@ -100,6 +100,7 @@ impl Sound {
             // Also a stream that this application does not know.
             _ => &mut self.system,
         };
+        // shortcut(#46): a failed output is not opened again.
         if let Err(error) = output.push(data) {
             eprintln!("{error}; no sound from now on");
             self.broken = true;

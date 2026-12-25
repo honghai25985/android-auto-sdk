@@ -210,7 +210,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 5. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. Touch worked in the window in one run on a desktop ([TC-906](verification.md#tc-906)), whose sink and input device are not recorded, and in one on a Raspberry Pi 4B with a touchscreen and `xvimagesink` ([TC-907](verification.md#tc-907)). Check each sink with its input device.
 6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
 7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
-8. Whether the phone's audio is heard correctly. No run with a phone has played it, and the byte order of the samples (little-endian) comes from no confirmed source. Play music and a navigation prompt with a phone.
+8. Whether spoken guidance and system sounds are heard in full, and music is lowered under them. Only music has been heard with a phone ([TC-908](verification.md#tc-908)), and the byte order of the samples (little-endian) comes from no confirmed source. Play a navigation prompt over music with a phone.
 
 ## Related documents
 

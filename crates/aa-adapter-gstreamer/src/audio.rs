@@ -110,7 +110,22 @@ impl GstAudioOutput {
             .pipeline
             .set_state(gst::State::Playing)
             .map_err(failed)?;
+        // With no usable device, `autoaudiosink` plays into a `fakesink` and
+        // only warns.
+        if sink != "fakesink" && output.plays_into_nothing() {
+            return Err(failed(format!("{sink} found no sound device")));
+        }
         Ok(output)
+    }
+
+    /// Whether an element of the pipeline is a `fakesink`.
+    fn plays_into_nothing(&self) -> bool {
+        self.pipeline
+            .iterate_recurse()
+            .into_iter()
+            .flatten()
+            .filter_map(|element| element.factory())
+            .any(|factory| factory.name() == "fakesink")
     }
 
     /// Returns the pipeline, for a caller that embeds or watches it. Changing
