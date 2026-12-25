@@ -194,7 +194,7 @@ Finished milestones: M1, M2, M3, M4, M5
 
 ## Need to Confirm
 
-1. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. [TC-901](#tc-901) and [TC-904](#tc-904) used one borrowed by the developer for that check only; no certificate is shipped with the SDK or committed to the repository, and none should be. Confirm a source the project itself can rely on with the project owner.
+1. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The runs in which a phone accepted the head unit used one that the developer obtained separately from the project; no certificate is shipped with the SDK or committed to the repository, and none should be. Confirm a source the project itself can rely on with the project owner.
 
 ## Related documents
 
