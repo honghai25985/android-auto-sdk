@@ -132,6 +132,9 @@ fn a_missing_sound_device_is_reported() {
         }
     }
     assert!(GstAudioOutput::new("autoaudiosink", 16_000, 1).is_err());
+    // Also beside a `fakesink` that the caller asked for.
+    let split = "tee name=t ! queue ! autoaudiosink t. ! queue ! fakesink";
+    assert!(GstAudioOutput::new(split, 16_000, 1).is_err());
 }
 
 /// Returns the next recorded samples of `input`.

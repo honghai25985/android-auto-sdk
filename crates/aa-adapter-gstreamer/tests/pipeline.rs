@@ -239,3 +239,37 @@ fn unusable_video_pipeline_is_refused() {
         );
     }
 }
+
+/// Elements that make their pads while running, such as `decodebin`, can be
+/// used, and so can the names that the adapter uses itself.
+///
+/// Test case: TC-263
+/// Verifies: F-08
+#[test]
+fn a_pipeline_with_late_pads_and_common_names_shows_video() {
+    for description in [
+        "decodebin ! videoconvert ! fakesink name=mine",
+        "avdec_h264 name=parser ! videoconvert name=source ! fakesink name=mine",
+    ] {
+        let mut display = GstDisplay::with_pipeline(description, 800, 480).expect(description);
+        let sink = display.pipeline().by_name("mine").expect("sink");
+        let pad = sink.static_pad("sink").expect("pad");
+        display.push(STREAM, Some(1)).expect("push");
+        wait_until(|| pad.current_caps().is_some());
+        assert_eq!(display.check(), Ok(()), "{description}");
+    }
+}
+
+/// A description that cannot be joined to the video is named in the error.
+///
+/// Test case: TC-264
+/// Verifies: F-08, Q-01
+#[test]
+fn a_link_failure_names_the_pipeline() {
+    let description = "audioconvert ! fakesink";
+    let refused = GstDisplay::with_pipeline(description, 800, 480).map(drop);
+    assert!(
+        matches!(&refused, Err(VideoError::Closed(reason)) if reason.contains(description)),
+        "{refused:?}"
+    );
+}

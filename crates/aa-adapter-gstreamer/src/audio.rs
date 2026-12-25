@@ -18,7 +18,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app::{AppSink, AppSrc};
 
-use crate::part::{Ends, part};
+use crate::part::{Ends, failure, part};
 
 /// Bytes of one sample: signed 16 bits.
 const SAMPLE_BYTES: u64 = 2;
@@ -110,7 +110,9 @@ impl GstAudioOutput {
         }
         .map_err(failed)?;
         pipeline.add(&speaker).map_err(failed)?;
-        volume.link(&speaker).map_err(failed)?;
+        volume
+            .link(&speaker)
+            .map_err(|error| failed(failure(sink, error)))?;
         let frame_bytes = SAMPLE_BYTES * u64::from(channels);
         let output = Self {
             pipeline,
@@ -126,7 +128,7 @@ impl GstAudioOutput {
             .map_err(failed)?;
         // With no usable device, `autoaudiosink` plays into a `fakesink` and
         // only warns.
-        if !sink.contains("fakesink") && contains(&output.pipeline, "fakesink") {
+        if fell_back(&output.pipeline, "autoaudiosink", "fakesink") {
             return Err(failed(format!("{sink} found no sound device")));
         }
         Ok(output)
@@ -264,7 +266,9 @@ impl GstAudioInput {
             .by_name("convert")
             .ok_or_else(|| failed("the converter is missing"))?;
         pipeline.add(&microphone).map_err(failed)?;
-        microphone.link(&convert).map_err(failed)?;
+        microphone
+            .link(&convert)
+            .map_err(|error| failed(failure(source, error)))?;
         Ok(Self {
             pipeline,
             sink,
@@ -304,7 +308,7 @@ impl AudioInput for GstAudioInput {
         }
         // As for the output: with no device, `autoaudiosrc` records from a
         // `fakesrc`.
-        if !self.source.contains("fakesrc") && contains(&self.pipeline, "fakesrc") {
+        if fell_back(&self.pipeline, "autoaudiosrc", "fakesrc") {
             self.stop();
             return Err(failed(format!("{} found no microphone", self.source)));
         }
@@ -350,14 +354,26 @@ impl Drop for GstAudioInput {
     }
 }
 
-/// Whether an element of `pipeline` was made by the factory `name`.
-fn contains(pipeline: &gst::Pipeline, name: &str) -> bool {
+/// Whether an element of the factory `auto` in `pipeline` holds one of the
+/// factory `fake`, its stand-in when there is no device.
+fn fell_back(pipeline: &gst::Pipeline, auto: &str, fake: &str) -> bool {
+    let made_by = |element: &gst::Element, name: &str| {
+        element
+            .factory()
+            .is_some_and(|factory| factory.name() == name)
+    };
     pipeline
         .iterate_recurse()
         .into_iter()
         .flatten()
-        .filter_map(|element| element.factory())
-        .any(|factory| factory.name() == name)
+        .filter(|element| made_by(element, auto))
+        .filter_map(|element| element.downcast::<gst::Bin>().ok())
+        .any(|bin| {
+            bin.iterate_recurse()
+                .into_iter()
+                .flatten()
+                .any(|inner| made_by(&inner, fake))
+        })
 }
 
 /// Returns the next error that `pipeline` reported.

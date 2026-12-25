@@ -22,31 +22,55 @@ pub(crate) enum Ends {
     Source,
 }
 
+/// Name of the element put in front of or behind a description, to have a pad
+/// to join it by.
+const JOINT: &str = "aa-joint";
+
 /// Returns the bin that `description` describes, with its open end as a pad
 /// named `sink` or `src`. Allocates.
 ///
 /// # Errors
 ///
-/// A message that names the description, if `GStreamer` cannot build it or its
-/// open ends are not `ends`.
+/// A message that names the description, if `GStreamer` cannot build it or it
+/// does not fit `ends`.
 pub(crate) fn part(description: &str, ends: Ends) -> Result<gst::Bin, String> {
-    let fail = |reason: String| format!("pipeline \"{description}\": {reason}");
-    let bin = gst::parse::bin_from_description_full(
-        description,
-        true,
-        None,
-        gst::ParseFlags::FATAL_ERRORS,
-    )
-    .map_err(|error| fail(error.to_string()))?
-    .downcast::<gst::Bin>()
-    .map_err(|_| fail("not a bin".to_owned()))?;
-    let open = (
-        bin.static_pad("sink").is_some(),
-        bin.static_pad("src").is_some(),
-    );
-    match (ends, open) {
-        (Ends::Sink, (true, false)) | (Ends::Source, (false, true)) => Ok(bin),
-        (Ends::Sink, _) => Err(fail("it must take data and end in a sink".to_owned())),
-        (Ends::Source, _) => Err(fail("it must start with a source".to_owned())),
+    let fail = |reason: String| failure(description, reason);
+    // Not the automatic ghost pads of `GStreamer`: they also take the pads that
+    // wait for an element such as `decodebin` to make its own.
+    let (joined, pad) = match ends {
+        Ends::Sink => (format!("identity name={JOINT} ! {description}"), "sink"),
+        Ends::Source => (format!("{description} ! identity name={JOINT}"), "src"),
+    };
+    let bin =
+        gst::parse::bin_from_description_full(&joined, false, None, gst::ParseFlags::FATAL_ERRORS)
+            .map_err(|error| fail(error.to_string()))?
+            .downcast::<gst::Bin>()
+            .map_err(|_| fail("not a bin".to_owned()))?;
+    let (ends_right, needs) = match ends {
+        Ends::Sink => (
+            bin.iterate_sinks().into_iter().next().is_some(),
+            "it must take data and end in a sink",
+        ),
+        Ends::Source => (
+            bin.iterate_sources().into_iter().next().is_some(),
+            "it must start with a source",
+        ),
+    };
+    if !ends_right {
+        return Err(fail(needs.to_owned()));
     }
+    let ghost = bin
+        .by_name(JOINT)
+        .and_then(|joint| joint.static_pad(pad))
+        .and_then(|target| gst::GhostPad::builder_with_target(&target).ok())
+        .map(|builder| builder.name(pad).build())
+        .ok_or_else(|| fail("it cannot be joined".to_owned()))?;
+    bin.add_pad(&ghost)
+        .map_err(|error| fail(error.to_string()))?;
+    Ok(bin)
+}
+
+/// Returns the message that `description` cannot be used because of `reason`.
+pub(crate) fn failure(description: &str, reason: impl std::fmt::Display) -> String {
+    format!("pipeline \"{description}\": {reason}")
 }
