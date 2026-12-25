@@ -22,6 +22,10 @@ use aa_platform::{Transport, TransportError};
 /// Most bytes passed to the core in one call, which bounds the events that one
 /// call can queue.
 const READ_BYTES: usize = 16 * 1024;
+/// Least inbound limit of an engine: one read, and as much again for a frame
+/// that still waits for its end. Project bound: phones are expected to send
+/// frames of at most 16 KiB (unverified).
+const MIN_INBOUND_BYTES: usize = 2 * READ_BYTES;
 /// Longest single wait for input, and so the delay before a stop request is
 /// seen. Project default.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -217,6 +221,15 @@ pub enum Fatal {
     Tls(TlsError),
     /// [`Host::engine`] could not set up TLS.
     Setup(TlsError),
+    /// The engine of [`Host::engine`] holds too few inbound bytes for the
+    /// runner: a session would end when much data arrives at once. See
+    /// [`Limits::max_inbound_bytes`](aa_core::Limits::max_inbound_bytes).
+    InboundLimitTooSmall {
+        /// The engine's limit, in bytes.
+        limit: usize,
+        /// The least that the runner needs, in bytes.
+        needed: usize,
+    },
 }
 
 impl fmt::Display for Fatal {
@@ -235,6 +248,10 @@ impl fmt::Display for Fatal {
             }
             Self::Tls(error) => write!(f, "TLS failed before the phone accepted: {error}"),
             Self::Setup(error) => write!(f, "TLS cannot be set up: {error}"),
+            Self::InboundLimitTooSmall { limit, needed } => write!(
+                f,
+                "the engine's inbound limit of {limit} bytes is below the {needed} the runner needs"
+            ),
         }
     }
 }
@@ -274,9 +291,10 @@ enum End {
 ///
 /// # Errors
 ///
-/// [`Fatal`] if the phone rejects the version, if TLS cannot be set up, or if
-/// TLS fails twice in a row while no phone has accepted the head unit. Other
-/// failures lead to a new connection.
+/// [`Fatal`] if the phone rejects the version, if TLS cannot be set up, if TLS
+/// fails twice in a row while no phone has accepted the head unit, or if the
+/// engine's inbound limit is below 32 KiB. Other failures lead to
+/// a new connection.
 ///
 /// # Examples
 ///
@@ -334,6 +352,13 @@ pub fn run<H: Host>(host: &mut H, options: Options, stop: &AtomicBool) -> Result
                     discard_input(&mut link, stop);
                 }
                 let engine = host.engine(Instant::now()).map_err(Fatal::Setup)?;
+                let limit = engine.limits().max_inbound_bytes;
+                if limit < MIN_INBOUND_BYTES {
+                    return Err(Fatal::InboundLimitTooSmall {
+                        limit,
+                        needed: MIN_INBOUND_BYTES,
+                    });
+                }
                 let end = session(host, link, engine, stop);
                 // What a session does while it is being stopped is no fault.
                 if stopped() {
