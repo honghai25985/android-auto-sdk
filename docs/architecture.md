@@ -304,30 +304,30 @@ Source: [aasdk](https://github.com/f1xpl/aasdk) at `046b3b3`, and the sources in
 
 Covers: F-03, F-04, F-05, F-06, F-07, F-18, Q-02, Q-04
 
-The session starts on channel 0, in this order. A number in brackets on an arrow, such as `[3]`, is the message ID; the other sequence diagrams use the same form. The head unit is the TLS client.
+The session starts on channel 0, in this order. On each arrow, a number in brackets is the step, and the number in parentheses after the name is the message ID; the other sequence diagrams use the same form. The head unit is the TLS client.
 
 ```mermaid
 sequenceDiagram
     participant H as Head unit
     participant P as Phone
-    H->>P: [1] version request, 6.1
-    P->>H: [2] version response, status (0xffff incompatible), ping times
-    H->>P: [3] TLS 1.2 handshake
-    P->>H: [3] TLS 1.2 handshake
-    H->>P: [4] authentication complete, status 0
+    H->>P: [1] version request (1), 6.1
+    P->>H: [2] version response (2), status 0xffff is incompatible, ping times
+    H->>P: [3] TLS 1.2 handshake (3)
+    P->>H: [4] TLS 1.2 handshake (3)
+    H->>P: [5] authentication complete (4), status 0
     Note over H,P: encrypted from here
-    P->>H: [5] service discovery request
-    H->>P: [6] service discovery response, identity and services
+    P->>H: [6] service discovery request (5)
+    H->>P: [7] service discovery response (6), identity and services
     loop one channel per service
-        P->>H: [7] channel open request, priority and service ID
-        H->>P: [8] channel open response, status 0
+        P->>H: [8] channel open request (7), priority and service ID
+        H->>P: [9] channel open response (8), status 0
     end
     loop while running
-        H->>P: [11] ping request, time in nanoseconds (either side)
-        P->>H: [12] ping response, same time
+        H->>P: [10] ping request (11), time in nanoseconds, either side
+        P->>H: [11] ping response (12), same time
     end
-    H->>P: [15] goodbye request, reason (either side, 1 is a user selection)
-    P->>H: [16] goodbye response
+    H->>P: [12] goodbye request (15), reason, either side, 1 is a user selection
+    P->>H: [13] goodbye response (16)
 ```
 
 The engine has these states. Any error ends the session.
@@ -401,18 +401,18 @@ H.264 baseline, in one size and frame rate that the caller chooses. Both margins
 sequenceDiagram
     participant P as Phone
     participant H as Head unit
-    P->>H: [0x8000] setup, codec
-    H->>P: [0x8003] configuration, ready, 1 unacknowledged
-    H->>P: [0x8008] video focus, projected
-    P->>H: [0x8001] start, session ID and configuration index
-    P->>H: [1] codec configuration
+    P->>H: [1] setup (0x8000), codec
+    H->>P: [2] configuration (0x8003), ready, 1 unacknowledged
+    H->>P: [3] video focus (0x8008), projected
+    P->>H: [4] start (0x8001), session ID and configuration index
+    P->>H: [5] codec configuration (0x0001)
     loop each picture
-        P->>H: [0] data, 8-byte timestamp in microseconds and video
-        H->>P: [0x8004] acknowledgement, session ID, count 1 (below 6)
+        P->>H: [6] data (0x0000), 8-byte timestamp in microseconds and video
+        H->>P: [7] acknowledgement (0x8004), session ID, count 1, below 6
     end
-    P->>H: [0x8007] video focus request, mode
-    H->>P: [0x8008] video focus, projected
-    P->>H: [0x8002] stop
+    P->>H: [8] video focus request (0x8007), mode
+    H->>P: [9] video focus (0x8008), projected
+    P->>H: [10] stop (0x8002)
 ```
 
 - A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
@@ -428,12 +428,12 @@ sequenceDiagram
 sequenceDiagram
     participant P as Phone
     participant H as Head unit
-    P->>H: [0x8002] key binding request
-    H->>P: [0x8003] key binding response, status 0
-    H->>P: [0x8001] input report, time and touch
-    P->>H: [0x8001] sensor request, type
-    H->>P: [0x8002] sensor response, status 0
-    H->>P: [0x8003] sensor value, also on each change
+    P->>H: [1] key binding request (0x8002)
+    H->>P: [2] key binding response (0x8003), status 0
+    H->>P: [3] input report (0x8001), time and touch
+    P->>H: [4] sensor request (0x8001), type
+    H->>P: [5] sensor response (0x8002), status 0
+    H->>P: [6] sensor value (0x8003), also on each change
 ```
 
 - A touch holds the time in microseconds since the session started, every pointer (x, y, ID), the index of the changed one and the action. It must be refused unless it has 1 to 10 pointers, a valid index and positions inside the touchscreen.
@@ -458,16 +458,16 @@ An audio or microphone setup must be answered as a video setup, without video fo
 sequenceDiagram
     participant P as Phone
     participant H as Head unit
-    P->>H: [13] navigation focus request (control channel)
-    H->>P: [14] navigation focus, 2 the phone
-    P->>H: [18] audio focus request (control channel)
-    H->>P: [19] audio focus
-    P->>H: [0x8001] start
+    P->>H: [1] navigation focus request (0x000D), control channel
+    H->>P: [2] navigation focus (0x000E), 2 the phone
+    P->>H: [3] audio focus request (0x0012), control channel
+    H->>P: [4] audio focus (0x0013)
+    P->>H: [5] start (0x8001)
     loop while it plays
-        P->>H: [0] data, timestamp in microseconds and sound
-        H->>P: [0x8004] acknowledgement (protocol below 5)
+        P->>H: [6] data (0x0000), timestamp in microseconds and sound
+        H->>P: [7] acknowledgement (0x8004), protocol below 5
     end
-    P->>H: [0x8002] stop
+    P->>H: [8] stop (0x8002)
 ```
 
 Audio focus requests are 1 gain, 2 and 3 gain for a while (3 over lowered sound) and 4 release. The answers are 1 held, 2 held for a while and 3 not held.
@@ -476,14 +476,14 @@ Audio focus requests are 1 gain, 2 and 3 gain for a while (3 over lowered sound)
 sequenceDiagram
     participant P as Phone
     participant H as Head unit
-    P->>H: [0x8005] microphone request, open
-    H->>P: [0x8006] microphone response, status 0, session 1
-    H->>P: [0x8001] start, session 1, configuration 0
+    P->>H: [1] microphone request (0x8005), open
+    H->>P: [2] microphone response (0x8006), status 0, session 1
+    H->>P: [3] start (0x8001), session 1, configuration 0
     loop while open
-        H->>P: [0] data, 8-byte timestamp in microseconds and sound
-        P->>H: [0x8004] acknowledgement, ignored
+        H->>P: [4] data (0x0000), 8-byte timestamp in microseconds and sound
+        P->>H: [5] acknowledgement (0x8004), ignored
     end
-    P->>H: [0x8005] close, or [0x8002] stop
+    P->>H: [6] close (0x8005), or stop (0x8002)
 ```
 
 - A focus request must be answered at once, and the caller must learn of each audio focus request.
