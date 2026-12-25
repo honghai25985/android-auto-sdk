@@ -111,7 +111,7 @@ The F-01 status covers the AOA setup requests and the discovery and reconnection
 
 ## Evidence
 
-Record here the evidence for requirements checked by review, CI job, developer build or measurement. `Result` is `pass`, `fail` or `not run`. The rows below were checked on 2026-12-25 in the environment in [Assumptions](#assumptions). "Review" means reading the files, not a tool result.
+Record here the evidence for requirements checked by review, CI job, developer build or measurement. `Result` is `pass`, `fail` or `not run`. The rows below were checked on 2026-12-25 in the environment in [Assumptions](#assumptions), unless a row states its own date and machine. "Review" means reading the files, not a tool result.
 
 | ID | Evidence | Result |
 |---|---|---|
@@ -127,7 +127,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | D-03 | Review of the protocol facts in `aa-adapter-usb`: AOA values cite the AOA documentation, two identification strings cite LIVI with its revision, and unverified behavior is marked. Review of `aa_core::wire`: the frame layout, flag values, frame size cap and message ID size come from LIVI and aasdk, cited by revision in the module header and in DS-08, and marked unverified, as are the session start, discovery, channel, ping and goodbye values in `engine.rs` and DS-09, the field numbers in `messages.rs`, the service values in `engine/services.rs`, `engine/controls.rs`, `engine/audio.rs` and `config.rs` (which also cite openauto) and DS-10, the timeouts, ping times and goodbye wait in `liveness.rs` and the version request test vector in `crates/aa-core/tests/wire.rs`. Review of `aa-fake-phone`: its protocol values cite LIVI and aasdk, and those of projecting also openauto, and are marked unverified. Review of `aa-tls`: the TLS role, version and the unverified phone cite LIVI and aasdk and are marked unverified. Review of `aa-example`: the pixel density given to the phone cites openauto with its file and revision and is marked unverified. No other crate has protocol facts. | pass |
 | D-05 | Review of all Rust sources (SDK crates, `aa-example`, tests, fuzz targets, `xtask`) and the shell scripts, for comments that restate the code and for places that lack a reason; no such place remains open. | pass |
 | R-01 | `cargo xtask trace --check`, part of `scripts/ci.sh`, passed. | pass |
-| T-07 | Measured on 2026-12-26: the same `aa-core` source builds and runs on x86_64 and on a Raspberry Pi 4B (aarch64). It has no code for a particular target, and the work for the board did not change it. | pass |
+| T-07 | Measured on 2026-12-26: the same `aa-core` source builds and runs on x86_64 and on a Raspberry Pi 4B (aarch64). It has no code for a particular target. Revision `d3d0865` was built on both. | pass |
 
 ## Manual test cases
 

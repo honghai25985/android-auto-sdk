@@ -64,7 +64,7 @@ Covers: I-01, I-03, I-04, I-06, I-07, Q-05, F-14, F-15, F-16, T-07
 
 The SDK must be a Cargo workspace written in Rust, with a versioned Rust API and no C or C++ API. The minimum Rust version is 1.94, as shipped by Yocto 6.0. Yocto 5.0 ships Rust 1.75, so it needs the [meta-lts-mixins](https://git.yoctoproject.org/meta-lts-mixins/tree/?h=scarthgap/rust) `scarthgap/rust` layer. The README of that layer says that not every Rust update in it is tested.
 
-Each crate has its own `src/` and `tests/`. The Yocto layer is `meta-aa-receiver/`.
+Each crate has its own `src/` and `tests/`. The Yocto layer must be `meta-aa-receiver/`.
 
 | Crate | Responsibility |
 |---|---|
