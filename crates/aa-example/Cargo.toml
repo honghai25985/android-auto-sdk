@@ -3,7 +3,8 @@
 #              example.
 # Does not own: USB or TCP access, which the adapters implement, or the session,
 #              which aa-runtime runs.
-# Dependencies: the SDK crates; aa-fake-phone and rcgen for tests.
+# Dependencies: the SDK crates; aa-fake-phone and rcgen for tests; GStreamer
+#              with the `gstreamer` feature.
 # Consumer:    cargo.
 # Constraints: an application, not a library; nothing depends on it.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -15,7 +16,12 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# Shows the video in a window and takes touches on it. Needs GStreamer.
+gstreamer = ["aa-adapter-gstreamer/gstreamer"]
+
 [dependencies]
+aa-adapter-gstreamer = { path = "../aa-adapter-gstreamer" }
 aa-adapter-tcp = { path = "../aa-adapter-tcp" }
 aa-adapter-usb = { path = "../aa-adapter-usb" }
 aa-core = { path = "../aa-core" }

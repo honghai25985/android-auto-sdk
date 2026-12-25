@@ -8,7 +8,9 @@
 #               traceability matrix up to date, core dependency rule, ARM64
 #               cross-build, offline build, dependency licenses and sources.
 # Dependencies: bash, git, cargo with clippy, rustfmt and the ARM64 target
-#               (rust-toolchain.toml), aarch64-linux-gnu-gcc, cargo-deny.
+#               (rust-toolchain.toml), aarch64-linux-gnu-gcc, cargo-deny,
+#               pkg-config, the GStreamer 1.22 development packages and, for
+#               the tests, its base, bad and libav plugins.
 # Constraints:  `cargo fetch` and the first build may need the network.
 # Usage:        sh scripts/ci.sh
 # Returns:      0 when all gates pass.
@@ -31,9 +33,11 @@ bash scripts/check-secrets.sh
 cargo fetch --locked
 cargo fetch --locked --manifest-path fuzz/Cargo.toml
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
-cargo test --workspace
+# The host gates include every feature, so that the GStreamer adapter is
+# checked; the ARM64 build below has none and needs no GStreamer.
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --document-private-items
+cargo test --workspace --all-features
 bash scripts/test-check-core-deps.sh
 bash scripts/check-core-deps.sh
 cargo xtask trace --check
@@ -42,8 +46,8 @@ cargo build --workspace --locked --target aarch64-unknown-linux-gnu
 # I-06: after the fetch above, the build must need neither the network nor a
 # change to Cargo.lock. +1.94 is the minimum Rust version; keep it equal to
 # rust-version in Cargo.toml.
-cargo +1.94 build --workspace --offline --locked
+cargo +1.94 build --workspace --all-features --offline --locked
 # Q-05: fuzz/ is a separate workspace with its own dependencies.
-cargo deny check licenses sources
+cargo deny --all-features check licenses sources
 cargo deny --manifest-path fuzz/Cargo.toml check \
   licenses sources

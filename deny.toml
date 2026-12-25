@@ -12,6 +12,9 @@
 # with these alone.
 allow = [
   "Apache-2.0",
+  # Used by target-lexicon, a build dependency of the GStreamer bindings. The
+  # exception only adds permissions to Apache-2.0.
+  "Apache-2.0 WITH LLVM-exception",
   # Used by subtle, through rustls.
   "BSD-3-Clause",
   "GPL-3.0-or-later",

@@ -1,16 +1,18 @@
 //! The `run` command: projection sessions with a phone, over USB or TCP.
 //!
-//! Responsibilities: loading the credentials, connecting, printing what
-//! happens and stopping on a line of input.
+//! Responsibilities: loading the credentials, connecting, showing the video,
+//! sending touches, printing what happens and stopping on a line of input or a
+//! closed window.
 //!
-//! Does not own: the session and reconnection (see `aa-runtime`), TLS or the
-//! transports.
+//! Does not own: the session and reconnection (see `aa-runtime`), TLS, the
+//! transports or the window (see `aa-adapter-gstreamer`).
 //!
 //! Dependencies: `aa-runtime`, `aa-core`, `aa-tls`, `aa-platform`,
-//! `aa-adapter-tcp`, `aa-adapter-usb`.
+//! `aa-adapter-tcp`, `aa-adapter-usb`, and `aa-adapter-gstreamer` with the
+//! `gstreamer` feature.
 //!
-//! Constraints: prints no key text, message bytes or phone identity; there is
-//! no service yet, so the phone is offered none.
+//! Constraints: prints no key text, message bytes or phone identity. Without a
+//! window the phone is offered no service.
 
 use std::fs;
 use std::io;
@@ -22,8 +24,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use aa_adapter_usb::{AccessoryIdentity, NusbBus, UsbId, open_accessory, recover_accessory};
-use aa_core::{Engine, HeadUnit, Limits, TlsError};
-use aa_platform::Transport;
+use aa_core::{
+    Engine, Event, FrameRate, HeadUnit, Limits, Resolution, Service, TlsError, VideoConfig,
+};
+use aa_platform::{TouchSource, Transport, VideoError, VideoOutput};
 use aa_runtime::{Attempt, Host, Options, Report, run};
 use aa_tls::TlsClient;
 
@@ -32,6 +36,24 @@ const TCP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Longest wait for the phone to come back in accessory mode. Project default,
 /// not measured.
 pub(crate) const USB_TIMEOUT: Duration = Duration::from_secs(10);
+/// Channel of the sensor service. The numbers are this application's choice.
+const SENSOR_CHANNEL: u8 = 1;
+/// Channel of the video service.
+const VIDEO_CHANNEL: u8 = 2;
+/// Channel of the touch service.
+const TOUCH_CHANNEL: u8 = 3;
+/// Size of the video and of the touchscreen: the smallest the phone offers, so
+/// that software decoding keeps up.
+const RESOLUTION: Resolution = Resolution::R800x480;
+/// Pixel density given to the phone, in dots per inch. Source: openauto's
+/// default in `src/autoapp/Configuration/Configuration.cpp` at `aa90412`.
+/// Unverified.
+const DENSITY_DPI: u16 = 140;
+
+/// A window: where the video goes and touches come from.
+pub(crate) trait Screen: VideoOutput + TouchSource {}
+
+impl<T: VideoOutput + TouchSource> Screen for T {}
 
 /// Where the phone is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +73,8 @@ pub(crate) struct Settings {
     pub key: PathBuf,
     /// Where the phone is.
     pub link: Link,
+    /// Video sink element to show the video in, if one was named.
+    pub sink: Option<String>,
 }
 
 /// The application as the runner sees it.
@@ -59,6 +83,65 @@ struct App {
     tls: TlsClient,
     /// Where the phone is.
     link: Link,
+    /// The window, if the application was built to have one.
+    screen: Option<Box<dyn Screen>>,
+    /// Ends the program when true.
+    stop: Arc<AtomicBool>,
+    /// Whether the window fell behind, so that the session has to end.
+    behind: bool,
+    /// Why the window ended.
+    failure: Option<String>,
+}
+
+impl App {
+    /// Returns the application before its first session.
+    fn new(tls: TlsClient, link: Link, screen: Option<Box<dyn Screen>>) -> Self {
+        Self {
+            tls,
+            link,
+            screen,
+            stop: Arc::new(AtomicBool::new(false)),
+            behind: false,
+            failure: None,
+        }
+    }
+
+    /// Passes the video of `event` to the window.
+    fn show(&mut self, event: &Event) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let shown = match event {
+            // A new stream starts with its own configuration.
+            Event::VideoStarted { .. } => screen.restart(),
+            Event::VideoData {
+                data, timestamp_us, ..
+            } if !self.behind => screen.push(data, *timestamp_us),
+            _ => Ok(()),
+        };
+        match shown {
+            Ok(()) => {}
+            Err(error @ VideoError::Full) => {
+                eprintln!("{error}; starting a new session");
+                self.behind = true;
+            }
+            Err(error) => self.end(&error),
+        }
+    }
+
+    /// Stops the program because of `error`, keeping the first reason.
+    fn end(&mut self, error: &VideoError) {
+        self.failure.get_or_insert_with(|| error.to_string());
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Stops the program if the window has ended.
+    fn check_window(&mut self) {
+        let checked = self.screen.as_mut().map(|screen| screen.check());
+        if let Some(Err(error)) = checked {
+            self.end(&error);
+        }
+    }
 }
 
 impl Host for App {
@@ -88,26 +171,64 @@ impl Host for App {
         }
     }
 
-    /// Returns an engine with a new TLS connection and no service.
+    /// Returns an engine with a new TLS connection, which offers video, touch
+    /// and sensors if there is a window and no service otherwise.
     ///
     /// # Errors
     ///
     /// As [`TlsClient::connect`].
     fn engine(&mut self, now: Instant) -> Result<Engine, TlsError> {
         let tls = self.tls.connect()?;
-        Ok(Engine::new(
-            Limits::default(),
-            HeadUnit::default(),
-            tls,
-            now,
-        ))
+        let mut head_unit = HeadUnit::default();
+        if self.screen.is_some() {
+            let video = VideoConfig::new(RESOLUTION, FrameRate::Fps30, DENSITY_DPI);
+            let (width, height) = RESOLUTION.size();
+            head_unit.services = vec![
+                Service::sensors(SENSOR_CHANNEL),
+                Service::video(VIDEO_CHANNEL, video),
+                Service::touch(TOUCH_CHANNEL, width, height),
+            ];
+        }
+        self.behind = false;
+        if let Some(screen) = &mut self.screen {
+            screen.reset_touch();
+        }
+        Ok(Engine::new(Limits::default(), head_unit, tls, now))
     }
 
-    /// Prints events to standard output and failures to standard error.
+    /// Sends the touches on the window, ends a session whose video the window
+    /// could not take, and stops the program if the window has ended.
+    fn drive(&mut self, engine: &mut Engine, now: Instant) {
+        if self.behind {
+            engine.shutdown(now);
+        }
+        self.check_window();
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        while let Some(touch) = screen.poll_touch() {
+            // A touch before the phone listens or after the session is lost
+            // has nowhere to go.
+            let _ = engine.send_touch(touch.action, touch.action_index, &touch.pointers, now);
+        }
+    }
+
+    /// Prints events to standard output and failures to standard error, shows
+    /// or restarts the video of an event, and between sessions stops the
+    /// program if the window has ended.
     fn report(&mut self, report: Report<'_>) {
+        // `drive` does not run between sessions.
+        if matches!(report, Report::Waiting(_)) {
+            self.check_window();
+        }
         match report {
+            // Video arrives many times a second, so it is not printed.
+            Report::Event(event @ Event::VideoData { .. }) => self.show(event),
             // `Event` prints no message bytes.
-            Report::Event(event) => println!("{event:?}"),
+            Report::Event(event) => {
+                println!("{event:?}");
+                self.show(event);
+            }
             Report::ConnectFailed(reason) => eprintln!("cannot connect: {reason}"),
             Report::LinkLost(error) => eprintln!("link lost: {error}"),
             Report::Waiting(pause) => println!("connecting again in {pause:?}"),
@@ -116,27 +237,54 @@ impl Host for App {
     }
 }
 
-/// Runs sessions until a line arrives on standard input. Without one, such as
-/// on a closed input, the process has to be killed.
+/// Runs sessions until a line arrives on standard input or the window closes.
+/// Without either, such as on a closed input, the process has to be killed.
 ///
 /// # Errors
 ///
-/// A message for the user if a credential file cannot be read or used, before
-/// any connection, or if the runner gives up.
+/// A message for the user if a credential file cannot be read or used or the
+/// window cannot open, before any connection, or if the runner gives up or the
+/// window ends.
 ///
 /// Satisfies: F-05, F-07
 pub(crate) fn run_command(settings: &Settings) -> Result<(), String> {
     let certificate = read(&settings.certificate)?;
     let key = read(&settings.key)?;
     let tls = TlsClient::new(&certificate, &key).map_err(|error| error.to_string())?;
-    let mut app = App {
-        tls,
-        link: settings.link,
-    };
-    let stop = Arc::new(AtomicBool::new(false));
+    let screen = open_screen(settings.sink.as_deref())?;
+    let mut app = App::new(tls, settings.link, screen);
+    let stop = Arc::clone(&app.stop);
     stop_on_input(Arc::clone(&stop));
     println!("press Enter to stop");
-    run(&mut app, Options::default(), &stop).map_err(|error| error.to_string())
+    run(&mut app, Options::default(), &stop).map_err(|error| error.to_string())?;
+    app.failure.map_or(Ok(()), Err)
+}
+
+/// Opens a window in the video sink `sink`, `xvimagesink` if none is named.
+///
+/// # Errors
+///
+/// A message for the user if `GStreamer` cannot open it.
+#[cfg(feature = "gstreamer")]
+fn open_screen(sink: Option<&str>) -> Result<Option<Box<dyn Screen>>, String> {
+    let (width, height) = RESOLUTION.size();
+    let sink = sink.unwrap_or("xvimagesink");
+    let display = aa_adapter_gstreamer::GstDisplay::new(sink, width, height)
+        .map_err(|error| error.to_string())?;
+    Ok(Some(Box::new(display)))
+}
+
+/// Returns no window: this build cannot open one.
+///
+/// # Errors
+///
+/// A message for the user if `sink` asks for a window.
+#[cfg(not(feature = "gstreamer"))]
+fn open_screen(sink: Option<&str>) -> Result<Option<Box<dyn Screen>>, String> {
+    match sink {
+        None => Ok(None),
+        Some(_) => Err("this build has no window; build with --features gstreamer".to_owned()),
+    }
 }
 
 /// Returns the content of `path`.
@@ -157,4 +305,230 @@ fn stop_on_input(stop: Arc<AtomicBool>) {
             stop.store(true, Ordering::Relaxed);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests of the application against the fake phone, with a stand-in for
+    //! the window; no device, network or display.
+
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::rc::Rc;
+
+    use aa_core::{CloseReason, Event, TouchAction, TouchPointer};
+    use aa_fake_phone::{FakePhone, Script};
+    use aa_platform::TouchSample;
+    use rcgen::generate_simple_self_signed;
+
+    use super::*;
+
+    /// What the stand-in window saw and will give.
+    #[derive(Default)]
+    struct Window {
+        /// Video pushed to it.
+        shown: Vec<Vec<u8>>,
+        /// Times it was restarted.
+        restarts: u32,
+        /// Touches that wait.
+        touches: VecDeque<TouchSample>,
+        /// What the next push returns.
+        refuse: Option<VideoError>,
+        /// What checking returns.
+        broken: Option<VideoError>,
+        /// Times the touches were reset.
+        resets: u32,
+    }
+
+    /// A stand-in for the window that the test can still read.
+    struct FakeScreen(Rc<RefCell<Window>>);
+
+    impl VideoOutput for FakeScreen {
+        /// Counts the restart.
+        ///
+        /// # Errors
+        ///
+        /// None.
+        fn restart(&mut self) -> Result<(), VideoError> {
+            self.0.borrow_mut().restarts += 1;
+            Ok(())
+        }
+
+        /// Keeps `data`, unless told to refuse.
+        ///
+        /// # Errors
+        ///
+        /// The error the test set.
+        fn push(&mut self, data: &[u8], _: Option<u64>) -> Result<(), VideoError> {
+            let mut window = self.0.borrow_mut();
+            if let Some(error) = window.refuse.clone() {
+                return Err(error);
+            }
+            window.shown.push(data.to_vec());
+            Ok(())
+        }
+
+        /// Returns the failure the test set.
+        ///
+        /// # Errors
+        ///
+        /// That failure.
+        fn check(&mut self) -> Result<(), VideoError> {
+            self.0.borrow().broken.clone().map_or(Ok(()), Err)
+        }
+    }
+
+    impl TouchSource for FakeScreen {
+        /// Returns the next waiting touch.
+        fn poll_touch(&mut self) -> Option<TouchSample> {
+            self.0.borrow_mut().touches.pop_front()
+        }
+
+        /// Drops the waiting touches and counts.
+        fn reset_touch(&mut self) {
+            let mut window = self.0.borrow_mut();
+            window.touches.clear();
+            window.resets += 1;
+        }
+    }
+
+    /// Returns an application with a stand-in window, its engine, and a phone
+    /// that accepts its certificate, with the video and touch channels open.
+    fn running() -> (App, Engine, FakePhone, Rc<RefCell<Window>>) {
+        let own = generate_simple_self_signed(vec!["head unit".to_owned()]).expect("generate");
+        let tls = TlsClient::new(
+            own.cert.pem().as_bytes(),
+            own.signing_key.serialize_pem().as_bytes(),
+        )
+        .expect("credentials");
+        let window = Rc::new(RefCell::new(Window::default()));
+        let mut app = App::new(
+            tls,
+            Link::Tcp(([127, 0, 0, 1], 9).into()),
+            Some(Box::new(FakeScreen(Rc::clone(&window)))),
+        );
+        let mut engine = app.engine(Instant::now()).expect("engine");
+        let mut phone = FakePhone::new(own.cert.der().to_vec(), Script::Normal).expect("phone");
+        pump(&mut app, &mut engine, &mut phone);
+        for channel in [VIDEO_CHANNEL, TOUCH_CHANNEL] {
+            phone.open_channel(channel).expect("open");
+        }
+        pump(&mut app, &mut engine, &mut phone);
+        phone.received();
+        (app, engine, phone, window)
+    }
+
+    /// Does what the runner does until both sides are quiet, and returns the
+    /// events.
+    fn pump(app: &mut App, engine: &mut Engine, phone: &mut FakePhone) -> Vec<Event> {
+        let mut events = Vec::new();
+        let mut moved = true;
+        while moved {
+            moved = false;
+            app.drive(engine, Instant::now());
+            while let Some(event) = engine.poll_event() {
+                app.report(Report::Event(&event));
+                events.push(event);
+            }
+            while let Some(frame) = engine.poll_transmit() {
+                moved = true;
+                phone.receive(&frame).expect("the phone accepts the frame");
+            }
+            while let Some(frame) = phone.poll_transmit() {
+                moved = true;
+                engine.receive(&frame, Instant::now());
+            }
+        }
+        events
+    }
+
+    /// Video of the phone reaches the window, and a touch on it reaches the
+    /// phone.
+    ///
+    /// Test case: TC-210
+    /// Verifies: F-08, F-09
+    #[test]
+    fn video_is_shown_and_touch_is_sent() {
+        let (mut app, mut engine, mut phone, window) = running();
+        phone
+            .send(VIDEO_CHANNEL, 0x8001, &[0x08, 0x01, 0x10, 0x00])
+            .expect("start");
+        phone.send(VIDEO_CHANNEL, 1, b"sps").expect("data");
+        pump(&mut app, &mut engine, &mut phone);
+        assert_eq!(window.borrow().shown, [b"sps".to_vec()]);
+        assert_eq!(window.borrow().restarts, 1);
+        let tap = TouchSample::new(TouchAction::Down, 0, vec![TouchPointer::new(0, 1, 2)]);
+        window.borrow_mut().touches.push_back(tap);
+        pump(&mut app, &mut engine, &mut phone);
+        assert!(matches!(
+            phone.received().as_slice(),
+            [(TOUCH_CHANNEL, 0x8001, _)]
+        ));
+    }
+
+    /// A window that falls behind ends the session, so that the phone starts
+    /// the stream again; a closed window stops the program with the reason.
+    ///
+    /// Test case: TC-211
+    /// Verifies: F-07, Q-02
+    #[test]
+    fn a_failing_window_ends_the_session_or_the_program() {
+        for (error, stops) in [
+            (VideoError::Full, false),
+            (VideoError::Closed("gone".to_owned()), true),
+        ] {
+            let (mut app, mut engine, mut phone, window) = running();
+            window.borrow_mut().refuse = Some(error);
+            phone
+                .send(VIDEO_CHANNEL, 0x8001, &[0x08, 0x01, 0x10, 0x00])
+                .expect("start");
+            phone.send(VIDEO_CHANNEL, 1, b"sps").expect("data");
+            let mut events = pump(&mut app, &mut engine, &mut phone);
+            // The runner's next turn, in which the application acts.
+            events.extend(pump(&mut app, &mut engine, &mut phone));
+            assert_eq!(app.stop.load(Ordering::Relaxed), stops);
+            assert_eq!(app.failure.is_some(), stops);
+            if !stops {
+                assert_eq!(
+                    events.last(),
+                    Some(&Event::Closed(CloseReason::LocalShutdown))
+                );
+            }
+        }
+    }
+
+    /// A window that is closed while no video arrives stops the program, also
+    /// between sessions, with the first reason.
+    ///
+    /// Test case: TC-212
+    /// Verifies: F-07
+    #[test]
+    fn a_closed_window_is_noticed_without_video() {
+        let closed = VideoError::Closed("first".to_owned());
+        for between_sessions in [false, true] {
+            let (mut app, mut engine, mut phone, window) = running();
+            window.borrow_mut().broken = Some(closed.clone());
+            if between_sessions {
+                app.report(Report::Waiting(Duration::ZERO));
+            } else {
+                pump(&mut app, &mut engine, &mut phone);
+            }
+            window.borrow_mut().broken = Some(VideoError::Closed("later".to_owned()));
+            app.report(Report::Waiting(Duration::ZERO));
+            assert!(app.stop.load(Ordering::Relaxed));
+            assert_eq!(app.failure, Some(closed.to_string()));
+        }
+    }
+
+    /// Each session starts with no finger down.
+    ///
+    /// Test case: TC-213
+    /// Verifies: F-07, F-09
+    #[test]
+    fn a_new_session_resets_the_touches() {
+        let (mut app, _, _, window) = running();
+        assert_eq!(window.borrow().resets, 1);
+        app.engine(Instant::now()).expect("engine");
+        assert_eq!(window.borrow().resets, 2);
+    }
 }

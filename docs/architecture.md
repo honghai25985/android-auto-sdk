@@ -17,6 +17,7 @@ This document describes the design of the Android Auto receiver SDK and the reas
 - [DS-08 Framing and reassembly](#ds-08-framing-and-reassembly)
 - [DS-09 Session](#ds-09-session)
 - [DS-10 Services](#ds-10-services)
+- [DS-11 Video window](#ds-11-video-window)
 - [Need to Confirm](#need-to-confirm)
 - [Related documents](#related-documents)
 
@@ -32,7 +33,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) and the video, touch and sensor services ([DS-10](#ds-10-services)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-runtime` crate, which runs one session after another ([DS-09](#ds-09-session)), the `aa-fake-phone` crate, a library and program that acts as the phone ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which has a `probe` command that switches a phone to accessory mode and a `run` command that holds sessions ([Running the example application](running.md)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)), and an authenticated session, with service discovery and reconnection after a lost link, has been reached with a certificate the phone trusts ([TC-904](verification.md#manual-test-cases)); the session also recovers from a physical USB unplug ([TC-901](verification.md#manual-test-cases)). With a certificate it does not trust, authentication correctly fails instead, though accessory mode, the transport and reconnection still work ([TC-902 and TC-903](verification.md#manual-test-cases)). All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) and the video, touch and sensor services ([DS-10](#ds-10-services)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-runtime` crate, which runs one session after another ([DS-09](#ds-09-session)), the `aa-fake-phone` crate, a library and program that acts as the phone ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-gstreamer` crate, which shows the video in a window and reads touches on it ([DS-11](#ds-11-video-window)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which has a `probe` command that switches a phone to accessory mode and a `run` command that holds sessions ([Running the example application](running.md)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)), and an authenticated session, with service discovery and reconnection after a lost link, has been reached with a certificate the phone trusts ([TC-904](verification.md#manual-test-cases)); the session also recovers from a physical USB unplug ([TC-901](verification.md#manual-test-cases)). With a certificate it does not trust, authentication correctly fails instead, though accessory mode, the transport and reconnection still work ([TC-902 and TC-903](verification.md#manual-test-cases)). All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -318,6 +319,28 @@ The sensor service offers driving status and night mode. F-10 asks for them if t
 - A request for a sensor that is not offered must not be answered.
 
 The message order and values come from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2` and from `VideoService.cpp`, `SensorService.cpp` and `InputService.cpp` of [openauto](https://github.com/f1xpl/openauto). The driving status value 31 comes from [aasdk](https://github.com/f1xpl/aasdk) at revision `046b3b3`. [Need to Confirm](#need-to-confirm) item 10 lists what is open.
+
+## DS-11 Video window
+
+Covers: F-08, F-09, Q-01, Q-02
+
+`aa-platform` must define a video output, which takes the encoded stream, and a touch source, which gives touches in pixels of the video. `aa-adapter-gstreamer` implements both with one `GStreamer` pipeline: the stream is decoded and shown by a video sink that the caller names, and the pointer events that the sink sends back become touches. The sink provides the window, so the project has no user interface code.
+
+| Approach | Trade-off |
+|---|---|
+| `GStreamer` bindings (chosen) | Window, decoder and input in one place. A large native dependency. |
+| `gst-launch-1.0` as a subprocess | No dependency, but the input events do not come back. |
+| Own window and decoder | Much more code and more dependencies. |
+
+The bindings must be behind a cargo feature that is off by default, so that the crate cross-compiles without `GStreamer` libraries.
+
+- A sink name that is not an element must be refused.
+- No call may block on the video. More than 4 MiB of video that waits to be decoded must end the session, so that the next one starts a new stream. At most 256 window events may wait; more are dropped.
+- A new stream must restart the pipeline and keep its window.
+- A closed window must be noticed without video, also between sessions, and must end the program.
+- A new session must start with no finger down.
+- At most ten fingers are followed, with small numbers that stay while they touch. A touch that begins outside the video is ignored, and one that leaves it stays at its edge.
+- Once a touchscreen is seen, the mouse pointer that follows it must not count.
 
 ## Need to Confirm
 

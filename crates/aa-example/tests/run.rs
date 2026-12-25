@@ -7,8 +7,8 @@
 //!
 //! Dependencies: the `aa-example` program, `aa-fake-phone`, `rcgen`.
 //!
-//! Constraints: loopback only; the certificate and key are generated at run
-//! time, written to the temporary directory and removed.
+//! Constraints: loopback only and no display; the certificate and key are
+//! generated at run time, written to the temporary directory and removed.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -21,6 +21,12 @@ use std::time::Duration;
 use aa_fake_phone::{FakePhone, Script, serve};
 use rcgen::generate_simple_self_signed;
 
+/// Options that keep a program with a window off the display.
+const NO_WINDOW: &[&str] = if cfg!(feature = "gstreamer") {
+    &["--sink", "fakesink"]
+} else {
+    &[]
+};
 /// Longest wait of the phone for the program; long enough for a loaded host.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -78,7 +84,7 @@ fn runs_a_session_until_enter() {
         serve(&mut phone, &mut stream)
     });
 
-    let mut program = start(&[
+    let args = [
         "run",
         "--cert",
         cert.to_str().expect("path"),
@@ -86,7 +92,8 @@ fn runs_a_session_until_enter() {
         key.to_str().expect("path"),
         "--tcp",
         &address,
-    ]);
+    ];
+    let mut program = start(&[&args, NO_WINDOW].concat());
     let mut lines = BufReader::new(program.stdout.take().expect("output")).lines();
     // A program that waits to connect again has failed; stop reading then, as
     // it would print such lines for ever.

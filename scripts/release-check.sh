@@ -52,7 +52,7 @@ else
   # A baseline copy left by an earlier run makes the package name ambiguous if
   # target/ is not ignored.
   rm -rf target/semver-checks
-  cargo semver-checks --workspace --exclude aa-tls --exclude aa-fake-phone \
+  cargo semver-checks --workspace --exclude aa-tls --exclude aa-fake-phone --exclude aa-adapter-gstreamer \
     --exclude aa-runtime \
     --baseline-rev "${tag}"
 fi

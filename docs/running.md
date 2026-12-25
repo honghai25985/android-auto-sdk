@@ -1,10 +1,10 @@
 # Running the example application
 
-This guide explains how to hold an Android Auto projection session with the example application, against the fake phone or a real phone, and how to read what it prints. The application takes the role of the head unit: the car device that shows what the phone projects. The fake phone is a test program that acts as the phone. The guide is for developers and testers.
+This guide explains how to hold an Android Auto projection session with the example application, against the fake phone or a real phone, how to show the video, and how to read what it prints. The application takes the role of the head unit: the car device that shows what the phone projects. The fake phone is a test program that acts as the phone. The guide is for developers and testers.
 
 The phone and the application connect over USB (Universal Serial Bus) or TCP (Transmission Control Protocol). They secure the link with TLS (Transport Layer Security), using certificates and keys in PEM (Privacy-Enhanced Mail) text format.
 
-The session has no video, audio or touch yet: it authenticates the head unit, answers service discovery with no service, and stays alive.
+Without a window, the session authenticates the head unit, offers the phone no service and stays alive. With a window, the application offers video, touch, driving status and night mode. There is no audio.
 
 ## Table of Contents
 
@@ -13,6 +13,7 @@ The session has no video, audio or touch yet: it authenticates the head unit, an
 - [Get and build the code](#get-and-build-the-code)
 - [Run against the fake phone](#run-against-the-fake-phone)
 - [Run with a phone](#run-with-a-phone)
+- [Show the video](#show-the-video)
 - [What the application prints](#what-the-application-prints)
 - [Errors](#errors)
 - [Troubleshooting](#troubleshooting)
@@ -25,6 +26,7 @@ The session has no video, audio or touch yet: it authenticates the head unit, an
 - For the fake phone: the `openssl` command, to make a throwaway certificate.
 - For a real phone: a head unit certificate and private key in PEM format that you are allowed to use. The project provides none and no tool to obtain one.
 - For a real phone over USB: access to the phone, as in [USB setup](usb-setup.md).
+- For the video window: GStreamer 1.22 or later with its base, good, bad, libav and X11 (`gstreamer1.0-x`, which holds the default sink) plugins and its development packages (see [Install on the host](setup.md#install-on-the-host)), and a graphical session.
 
 ## Assumptions
 
@@ -120,6 +122,30 @@ To connect to the developer head unit server of a phone instead, use `--tcp` wit
 
 The application does not check the certificate of the phone. See [Architecture: Credentials](architecture.md#ds-07-credentials).
 
+## Show the video
+
+The window is built only when asked for, with the `gstreamer` feature. It shows the phone's screen at 800 by 480 pixels, and takes the mouse or a touchscreen as touch. The window has not been tried with a real phone.
+
+Run the application with your files and the ID of the phone:
+
+```bash
+cargo run -p aa-example --features gstreamer -- run --cert <certificate file> --key <key file> --device vvvv:pppp
+```
+
+The window opens with the first picture. The fake phone sends no video, so no window opens against it. Close the window or press Enter to stop.
+
+`--sink <element>` at the end of the command names another GStreamer video sink; the default is `xvimagesink`. Which input a sink reports differs. This table comes from the functions that the plugins of GStreamer 1.24.2 use; see [Need to Confirm](#need-to-confirm), item 6:
+
+| Sink | Mouse | Touchscreen |
+|---|---|---|
+| `xvimagesink`, `ximagesink` | yes | yes |
+| `glimagesink` | yes | no |
+| `waylandsink` | no | no |
+
+`xvimagesink` and `ximagesink` are in the `gstreamer1.0-x` package, and `glimagesink` is in `gstreamer1.0-gl`. A sink that needs a user interface loop of its own, such as `gtksink`, does not work: the application runs none.
+
+The pictures that the window cannot decode in time are not skipped. If more than 4 MiB wait, the application ends the session, and the next session starts a new stream.
+
 ## What the application prints
 
 Events go to standard output, failures to standard error. No key, message content or phone name is printed.
@@ -128,12 +154,17 @@ Events go to standard output, failures to standard error. No key, message conten
 |---|---|
 | `VersionAgreed`, `Authenticated`, `ServicesAdvertised` | The session started |
 | `Closed(...)` | The session ended, with the reason |
+| `ChannelOpened ...` | With a window: the phone opened a channel |
+| `VideoStarted ...`, `VideoStopped ...` | The phone started or stopped its video |
+| `VideoFocusRequested ...` | The phone asked who has the screen |
+| `Unhandled ...` | The phone sent a message that the application does not handle |
+| `...; starting a new session` | The window fell behind (standard error) |
 | `link lost: ...` | The connection failed |
 | `cannot reset the phone: ...` | The USB reset after a failed session did not work. The application still tries to connect |
 | `cannot connect: ...` | No connection; the reason follows |
 | `connecting again in ...` | The pause before the next attempt. It grows from 0.5 to 5 seconds until a session starts |
 
-The application ends when you press Enter, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than 20 seconds after a failed session. If its standard input is closed, only killing the process ends it.
+The application ends when you press Enter or close the window, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than 20 seconds after a failed session. If its standard input is closed, only killing the process ends it.
 
 ## Errors
 
@@ -144,9 +175,11 @@ The exit status is 0 after Enter, 1 for a failure and 2 for a wrong command line
 | `cannot read <file>: ...` | A certificate or key file cannot be read. Nothing was connected. | Check the path and the access rights. |
 | A message about the certificate or private key | A file holds no usable PEM data. | Check the format of both files. |
 | `the phone rejects the protocol version (...)` | The phone does not accept version 6.1. | Report the phone model and the version. |
+| `the video output ended: ...` | The window could not open, or was closed | Check the sink name and the graphical session |
+| `this build has no window; ...` | `--sink` was given without the `gstreamer` feature | Build with the feature |
 | `TLS failed before the phone accepted: ...` | TLS failed twice in a row and no session had started. The phone may refuse the certificate. | Check that the certificate and key belong together and are accepted by phones. |
 
-The application gives up after the last two messages, because connecting again would not help.
+The application gives up after `the phone rejects the protocol version` and `TLS failed before the phone accepted`, because connecting again would not help.
 
 ## Troubleshooting
 
@@ -160,6 +193,9 @@ The application gives up after the last two messages, because connecting again w
 2. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
 3. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
 4. Whether a certificate the phone's Android Auto app trusts can be obtained for this project on an ongoing basis, and from where. The certificate used for [TC-901 and TC-904](verification.md#manual-test-cases) was borrowed by the developer for that check only; no certificate is shipped with the SDK or committed to the repository, and none should be. See [Need to Confirm](verification.md#need-to-confirm) in Verification.
+5. Whether the window shows the video of a real phone and takes touches on it. Only a decoded test clip, without a window, and the fake phone have been tried. Check with a phone and a display.
+6. Whether each video sink reports the mouse and a touchscreen as the table in [Show the video](#show-the-video) says, also on a Raspberry Pi. No sink was tried. Check each with its input device.
+7. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart during the check of item 5.
 
 ## Related documents
 
