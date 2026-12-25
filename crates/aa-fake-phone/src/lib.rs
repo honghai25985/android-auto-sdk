@@ -9,14 +9,15 @@
 //! It shows that both sides of this project agree. It does not show that a
 //! real phone behaves this way.
 //!
-//! Responsibilities: the phone's messages and replies, and the scripted faults.
+//! Responsibilities: the phone's messages and replies, the scripted faults and
+//! moving them over a connection that the caller opened.
 //!
-//! Does not own: a transport (TCP is not built yet) or the frame layout, which
-//! `aa-core` defines, or the TLS server settings (see `verifier`).
+//! Does not own: opening connections, the frame layout, which `aa-core`
+//! defines, or the TLS server settings (see `verifier`).
 //!
 //! Dependencies: `aa-core`, `rustls` with the `ring` provider, `rcgen`.
 //!
-//! Constraints: no `unsafe` code; no I/O; for tests only.
+//! Constraints: no `unsafe` code; only [`serve`] does I/O; for tests only.
 //!
 //! Protocol sources, unverified with a real phone: LIVI at `85a9bd2`
 //! (`native/crates/livi-aa`) and aasdk at `046b3b3`.
@@ -73,6 +74,12 @@ const VERSION_ASKED: [u8; 4] = [0, 6, 0, 1];
 const VERSION_ACCEPTED: [u8; 6] = [0, 6, 0, 1, 0, 0];
 /// Version 6.1 and status `0xffff`, the body that refuses (LIVI; unverified).
 const VERSION_REFUSED: [u8; 6] = [0, 6, 0, 1, 0xFF, 0xFF];
+/// A plaintext message, which is never valid after authentication: the frame
+/// of an unused message ID, 99, on the control channel.
+const BAD_FRAME: [u8; 6] = [0, 3, 0, 2, 0, 99];
+/// Bytes read from the connection at once by [`serve`]: the size of the
+/// most data one TLS record carries. The decoder joins frames that are split.
+const READ_BYTES: usize = 16 * 1024;
 /// Buffer limit of the phone, in bytes; far above what a test session sends.
 const LIMIT_BYTES: usize = 1024 * 1024;
 
@@ -99,6 +106,11 @@ pub enum Script {
     Silent,
     /// Says goodbye as soon as it knows the services.
     Goodbye,
+    /// Closes the connection as soon as it knows the services.
+    Disconnect,
+    /// Sends a frame that breaks the protocol as soon as it knows the
+    /// services.
+    BadFrame,
 }
 
 /// Why the phone gave up. `Send` and `Sync`.
@@ -129,6 +141,8 @@ pub enum FakeError {
     Protocol(CoreError),
     /// The head unit sent a message that the phone does not expect.
     UnexpectedMessage(u16),
+    /// The connection of [`serve`] failed.
+    Io(io::ErrorKind),
 }
 
 impl fmt::Display for FakeError {
@@ -143,6 +157,7 @@ impl fmt::Display for FakeError {
             Self::Tls(reason) => write!(f, "TLS failed: {reason}"),
             Self::Protocol(error) => write!(f, "bad input: {error}"),
             Self::UnexpectedMessage(id) => write!(f, "unexpected message with ID {id}"),
+            Self::Io(kind) => write!(f, "connection failed: {kind}"),
         }
     }
 }
@@ -182,6 +197,8 @@ pub struct FakePhone {
     received: Vec<(u8, u16, Vec<u8>)>,
     /// Whether authentication complete has arrived.
     authenticated: bool,
+    /// Whether the script has asked to close the connection.
+    disconnected: bool,
 }
 
 impl FakePhone {
@@ -204,6 +221,7 @@ impl FakePhone {
             channels: BTreeSet::new(),
             received: Vec::new(),
             authenticated: false,
+            disconnected: false,
         })
     }
 
@@ -231,6 +249,15 @@ impl FakePhone {
     /// Satisfies: I-05, DS-03
     pub fn poll_transmit(&mut self) -> Option<Vec<u8>> {
         self.transmit.pop_front()
+    }
+
+    /// Returns whether the script has closed the connection, which whoever
+    /// moves the bytes then has to do.
+    ///
+    /// Satisfies: I-05, DS-03
+    #[must_use]
+    pub fn disconnected(&self) -> bool {
+        self.disconnected
     }
 
     /// Returns whether authentication complete has arrived.
@@ -356,7 +383,11 @@ impl FakePhone {
         }
         let answer = match self.script {
             Script::IncompatibleVersion => VERSION_REFUSED,
-            Script::Normal | Script::Silent | Script::Goodbye => VERSION_ACCEPTED,
+            Script::Normal
+            | Script::Silent
+            | Script::Goodbye
+            | Script::Disconnect
+            | Script::BadFrame => VERSION_ACCEPTED,
         };
         self.send_plain(VERSION_RESPONSE, &answer)
     }
@@ -397,6 +428,13 @@ impl FakePhone {
             (_, CONTROL_CHANNEL, GOODBYE_REQUEST) => Some((GOODBYE_RESPONSE, Vec::new())),
             _ => None,
         };
+        if (channel, id) == (CONTROL_CHANNEL, SERVICE_DISCOVERY_RESPONSE) {
+            match self.script {
+                Script::Disconnect => self.disconnected = true,
+                Script::BadFrame => self.transmit.push_back(BAD_FRAME.to_vec()),
+                _ => {}
+            }
+        }
         self.received.push((channel, id, body));
         match reply {
             Some((id, body)) => self.send_encrypted(CONTROL_CHANNEL, 0, id, &body),
@@ -505,6 +543,68 @@ impl FakePhone {
         encode_frame(&frame, &mut wire).map_err(FakeError::Protocol)?;
         self.transmit.push_back(wire);
         Ok(())
+    }
+}
+
+/// Speaks for `phone` on `stream`, a connection with a head unit, until the
+/// head unit closes it or the script does. The caller then drops the stream.
+///
+/// Blocks on the stream. Set its read timeout to bound the wait for a head
+/// unit that stays connected and quiet.
+///
+/// # Errors
+///
+/// [`FakeError`] if the phone refuses the input, after sending what it had
+/// queued, such as a TLS alert, and [`FakeError::Io`] if the stream fails for
+/// another reason than a reset by the head unit.
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::net::TcpListener;
+///
+/// use aa_fake_phone::{FakePhone, Script, serve};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let head_unit_certificate_der = Vec::new();
+/// let (mut stream, _) = TcpListener::bind("127.0.0.1:5277")?.accept()?;
+/// let mut phone = FakePhone::new(head_unit_certificate_der, Script::Normal)?;
+/// serve(&mut phone, &mut stream)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Satisfies: I-05, DS-03
+pub fn serve(phone: &mut FakePhone, stream: &mut (impl Read + Write)) -> Result<(), FakeError> {
+    let mut buf = vec![0; READ_BYTES];
+    let mut refused = Ok(());
+    loop {
+        while let Some(frame) = phone.poll_transmit() {
+            if let Err(error) = stream.write_all(&frame) {
+                return refused.and(closed(&error));
+            }
+        }
+        if phone.disconnected() || refused.is_err() {
+            return refused;
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => return Ok(()),
+            Ok(len) => refused = phone.receive(&buf[..len]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return closed(&error),
+        }
+    }
+}
+
+/// Judges a failure of the connection: a head unit that left is no fault.
+///
+/// # Errors
+///
+/// [`FakeError::Io`] for any other failure.
+fn closed(error: &io::Error) -> Result<(), FakeError> {
+    match error.kind() {
+        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe => Ok(()),
+        kind => Err(FakeError::Io(kind)),
     }
 }
 

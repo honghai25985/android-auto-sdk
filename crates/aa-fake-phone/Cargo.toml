@@ -2,7 +2,8 @@
 # Responsibilities: package data, dependencies and lint inheritance of the
 #              test peer.
 # Does not own: the protocol layout, which aa-core defines.
-# Dependencies: aa-core, rustls with the ring provider, rcgen; aa-tls for tests.
+# Dependencies: aa-core, rustls with the ring provider, rcgen; aa-tls,
+#              aa-runtime, aa-adapter-tcp and aa-platform for tests.
 # Consumer:    cargo, in tests of the SDK.
 # Constraints: for tests only; it verifies no real phone behaviour.
 # Schema:      https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -22,6 +23,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 
 [dev-dependencies]
+aa-adapter-tcp = { path = "../aa-adapter-tcp" }
+aa-platform = { path = "../aa-platform" }
+aa-runtime = { path = "../aa-runtime" }
 aa-tls = { path = "../aa-tls" }
 
 [lints]

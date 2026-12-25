@@ -115,7 +115,7 @@ The protocol sources are the public AOA documentation, then these GPL-3.0 projec
 
 Covers: F-02, F-07, F-13, I-05
 
-USB bulk and TCP must use one transport interface that handles partial transfers. Over TCP, the SDK is the client. It must connect to the fake phone peer, or to the developer head unit server on the phone. The fake phone peer and session replay must allow tests without a phone. The `aa-fake-phone` crate acts as the phone for a whole session, in memory; it does not offer TCP. A wireless interface arrives in M6 unless a session needs it earlier.
+USB bulk and TCP must use one transport interface that handles partial transfers. Over TCP, the SDK is the client. It must connect to the fake phone peer, or to the developer head unit server on the phone. The fake phone peer and session replay must allow tests without a phone. The `aa-fake-phone` crate acts as the phone for a whole session, in memory or over a connection that the caller opened, such as TCP. A wireless interface arrives in M6 unless a session needs it earlier.
 
 ## DS-04 AOA setup
 

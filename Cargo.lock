@@ -35,7 +35,10 @@ dependencies = [
 name = "aa-fake-phone"
 version = "0.2.0"
 dependencies = [
+ "aa-adapter-tcp",
  "aa-core",
+ "aa-platform",
+ "aa-runtime",
  "aa-tls",
  "rcgen",
  "rustls",
