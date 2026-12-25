@@ -656,8 +656,8 @@ flowchart TD
     Session --> Ends{Why did it end?}
     Ends -->|"version incompatible"| Stop[Give up]
     Ends -->|"TLS failed twice, never accepted"| Stop
-    Ends -->|"goodbye or closed link"| Short[Pause]
-    Ends -->|other failure| Long[Pause]
+    Ends -->|"goodbye of the phone or closed link"| Short[Pause]
+    Ends -->|"goodbye of the host or other failure"| Long[Pause]
     Short --> Connect
     Long --> Reset["Reset the link, drop old input"]
     Reset --> Connect
@@ -667,7 +667,7 @@ Rules:
 
 - The runner must connect again after a session ends, with a pause that grows to at most **5 seconds**.
 - It must end when the failure would repeat: an incompatible version, TLS failing **twice in a row** before any phone accepted the head unit, TLS that cannot be set up, or an engine whose inbound limit is below **32 KiB**, one read and as much again for a waiting frame.
-- After a failed session, it must have the link reset and discard input that is left over. A closed link needs no reset. The first connection is treated as after a failure, because an earlier run may have left a session open.
+- After a failed session, and after one that the host ended itself, it must have the link reset and discard input that is left over: the phone may still have sent data. A closed link needs no reset. The first connection is treated as after a failure, because an earlier run may have left a session open.
 
 ## Example application
 
@@ -886,7 +886,7 @@ classDiagram
     ChunkReader o-- BulkIn
 ```
 
-`open_accessory` switches the phone only when no accessory is present yet. `recover_accessory` resets one before that, when the runner asks for a recovery: after a failed session and on the first connection.
+`open_accessory` switches the phone only when no accessory is present yet. `recover_accessory` resets one before that, when the runner asks for a recovery: after a session that failed or that the host ended, and on the first connection.
 
 ```mermaid
 sequenceDiagram
@@ -895,7 +895,7 @@ sequenceDiagram
     participant O as open_accessory
     participant B as NusbBus
     participant S as start_accessory
-    opt after a failed session, and on the first connection
+    opt after a failed or host-ended session, and on the first connection
         A->>V: recover_accessory(bus)
         V->>B: reset(accessory), then devices() until it returned
     end

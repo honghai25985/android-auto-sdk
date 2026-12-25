@@ -171,7 +171,7 @@ Covers: F-01
 
 The USB adapter must discover USB devices, switch the phone to accessory mode, and then hand a connected transport to the runner.
 
-- A phone that is already in accessory mode must be reset before it is used after a failed session, and at the start of the application, because it can stay silent and accessory protocol requests have no effect on it. The wait for the phone to return must be limited.
+- A phone that is already in accessory mode must be reset before it is used after a failed session or one that the application ended, and at the start of the application, because it can stay silent and accessory protocol requests have no effect on it. The wait for the phone to return must be limited.
 
 ## DS-07 Credentials
 

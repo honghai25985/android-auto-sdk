@@ -115,6 +115,7 @@ Record here the evidence for requirements checked by review, CI job, developer b
 | <a id="tc-928"></a>TC-928 | Against the fake phone, hold a mapped key in the window for **1.5 s**. The fake phone reports one press and one release. | F-14 | pass |
 | <a id="tc-929"></a>TC-929 | With a real phone, take the screen for the head unit while the video runs, then give it back. The phone stops and restarts its video. | F-08 | pass |
 | <a id="tc-930"></a>TC-930 | With a real phone, offer speed, odometer, fuel, parking brake and gear, with the values of a parked vehicle. The session goes on; record which sensors the phone asks for. | F-15 | pass |
+| <a id="tc-931"></a>TC-931 | With a real phone, let the application end a running session by itself. The phone projects again. | F-07 | pass |
 
 TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [USB setup](usb-setup.md):
 
@@ -230,6 +231,13 @@ TC-925 record. The same phone and computer as [TC-915](#tc-915), starting the ap
 | Without a reset at the start | **9 s** to `Authenticated` in two starts: **5 s** of silence, then a reset that was reported as failed. A third start met leftover frames and took **3.4 s** |
 | With a reset at the start and input dropped | **2.3 to 4.2 s** in six of six starts, with no error printed |
 | Phone leaving the bus after a reset | In earlier tries, a link opened at once after the reset was lost **0.3 to 0.45 s** after the start |
+
+TC-931 record. The same phone and computer as [TC-915](#tc-915), with the application changed to end the session **12 s** after it started:
+
+| Item | Value |
+|---|---|
+| Without dropping leftover input | The next session ended with `UnexpectedEncrypted` on the video channel; the one after it reached video **7.6 s** after the first ended |
+| With it dropped | No error in two runs; video again **5.0 s** and **8.2 s** after the session ended |
 
 TC-930 record. The same phone and computer as [TC-915](#tc-915), with the application changed to offer the five sensors and to print each request:
 
