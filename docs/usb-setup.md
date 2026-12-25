@@ -25,7 +25,7 @@ This guide explains how to give a user access to a phone over USB on Linux, and 
 
 - The computer runs Linux with udev and systemd-logind, and you are logged in at the computer itself. The `uaccess` tag in the udev rule gives access to that user only.
 - Only one phone is connected. In accessory mode, phones cannot be told apart by their USB ID.
-- The procedure has been run with one phone: a Samsung Galaxy A20 (Android 11) on Linux Mint 22.3. See the [TC-900 record](verification.md#manual-test-cases).
+- The procedure has been run with one phone: a Samsung Galaxy A20 (Android 11) on a Debian-based distribution. See the [TC-900 record](verification.md#manual-test-cases).
 
 ## Find the USB ID of the phone
 
@@ -114,7 +114,7 @@ The command prints errors to standard error. The exit status is `1` for a USB er
 ## Need to Confirm
 
 1. Whether the procedure works with other phones and Android versions. It has run with one phone only. Run it with your phone.
-2. Whether the udev rule gives access on other Linux distributions. It is recorded as working on Linux Mint 22.3 only. Check it on the target distribution.
+2. Whether the udev rule gives access on other Linux distributions. It is recorded as working on one Debian-based distribution only. Check it on the target distribution.
 3. Whether **10 seconds** is long enough for other phones to come back. It was enough for the tested phone; the time was not measured. Check it with the phones you use.
 4. Whether disconnecting the phone always ends accessory mode. The check for a real switch depends on it. Compare the output of `lsusb` before and after with a phone.
 5. How long the phone stays in accessory mode after the command ends. It was still in that mode when `lsusb` ran afterwards. This limits how late `lsusb` can show the accessory ID. Check with a phone.

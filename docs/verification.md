@@ -22,7 +22,7 @@ This document describes how the software requirements are checked and records th
 
 The recorded results come from this environment:
 
-- Host: Linux Mint 22.3 on x86_64, kernel 7.0.0-44-generic.
+- Host: a Debian-based distribution on x86_64, kernel 7.0.0-44-generic.
 - Rust **1.94.1**; for the sanitizer and fuzz runs, Rust **1.103.0**-nightly (2026-12-23).
 - cargo-deny 0.22.3, cargo-fuzz 0.13.2, cargo-semver-checks 0.52.0.
 - ARM64 linker: `aarch64-linux-gnu-gcc` 13.3.0.
@@ -106,7 +106,7 @@ TC-900 record. The developer ran the check on 2026-12-25 with the procedure in [
 | Phone | Samsung Galaxy A20 (SM-A205F/FS) |
 | Android | 11 |
 | Android Auto | 18.2.664664-release |
-| Host | Linux Mint 22.3, x86_64 |
+| Host | A Debian-based distribution, x86_64 |
 | Developer report | The steps, including the udev rule and `probe`, gave the expected results (`probe` success is the line `accessory open:` with the new ID) |
 | Result | `lsusb` after the command showed `18d1:2d00` (Android Open Accessory device, accessory); the phone showed the Android Auto icon |
 
