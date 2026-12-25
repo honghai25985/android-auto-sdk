@@ -408,6 +408,8 @@ pub(crate) struct MicrophoneRequest {
 }
 
 /// Answer to a microphone request.
+///
+/// This form follows LIVI at `85a9bd2`; openauto's at `aa90412` differs.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct MicrophoneResponse {
     /// 0 for success.

@@ -143,7 +143,7 @@ The core must be a single-threaded state machine that performs no input or outpu
 | Core owns an event loop | Easier to integrate. Harder to test; threads leak into the core. |
 | One thread per channel | Parallel processing. Most complex; ordering bugs are likely. |
 
-Protocol sources are the public AOA documentation, then GPL-3.0 projects such as [aasdk](https://github.com/f1xpl/aasdk) and [openauto](https://github.com/f1xpl/openauto). Each protocol fact must record its source in the code that uses it. Those projects are a reference, not a base to fork: they run their own asynchronous I/O. Code and message definitions may be adapted from the project that the [README](../README.md) credits, with the copyright notices and attribution that its license requires.
+Protocol sources are the public AOA documentation, then other GPL-3.0 projects. Each protocol fact must record its source in the code that uses it. Those projects are a reference, not a base to fork: they run their own asynchronous I/O. Code and message definitions may be adapted from the project that the [README](../README.md) credits, with the copyright notices and attribution that its license requires.
 
 ## DS-03 Transport
 

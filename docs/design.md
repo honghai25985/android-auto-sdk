@@ -267,7 +267,7 @@ The link carries frames. A channel is a numbered stream of messages that shares 
 - A continuation without a first frame, and a first frame while the channel has an unfinished message, must be rejected.
 - Frames of different channels may interleave. Frames of one message must keep the same control and encrypted flags.
 
-Source: [aasdk](https://github.com/f1xpl/aasdk) at `046b3b3`, and the sources in the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 6.
+Sources: the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 6.
 
 ## Session protocol
 
@@ -329,17 +329,17 @@ Time rules:
 - A session without a discovery request after 30 s must end.
 - A goodbye of the phone must be answered and ends the session. A shutdown by the caller must say goodbye and end on the answer or after 1 s, or at once before authentication. After its own goodbye the head unit ignores other messages.
 
-Source: aasdk at `046b3b3`, and the sources in the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 2.
+Sources: the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 2.
 
 ## Service protocol
 
 For each service that it knows, the core describes the service in the discovery response, answers its requests and reports typed events. It must not decode media. A service without a descriptor is run by the caller.
 
-The head unit must offer the audio outputs and the microphone, because openauto always offers them.
+The head unit must offer the audio outputs and the microphone, as existing head unit implementations do.
 
 ### Video
 
-H.264 baseline, in one size and frame rate that the caller chooses. Both margins are sent as 0, which openauto's message definition requires.
+H.264 baseline, in one size and frame rate that the caller chooses. Both margins are sent as 0, because the message definition requires both fields.
 
 ```mermaid
 sequenceDiagram
@@ -362,7 +362,7 @@ sequenceDiagram
 - A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
 - A phone below protocol major 6 must get one acknowledgement (session ID, count 1) for each media message.
 - A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes 2 and 3 ask for the screen of the head unit; mode 4 is projected without input focus.
-- The video focus is also sent unprompted after a setup, as openauto does.
+- The video focus is also sent unprompted after a setup, as another head unit implementation does.
 
 ### Touch and sensors
 
@@ -381,7 +381,7 @@ sequenceDiagram
 - Sensor type 10 is night mode, 13 is driving status (0 unrestricted, 31 fully restricted).
 - A sensor request must be answered with the response and then the current value. Night mode and driving status must be sent again when the caller changes them.
 - A request for a sensor that is not offered must not be answered.
-- F-10 asks for these sensors if the protocol needs them. openauto offers them, so this project treats them as required.
+- F-10 asks for these sensors if the protocol needs them. Existing head unit implementations offer them, so this project treats them as required.
 
 ### Audio and focus
 
@@ -430,7 +430,7 @@ sequenceDiagram
 - Recorded sound must be refused while it is closed.
 - Nothing may be recorded unless the phone has the microphone open. A session that ends must stop the recording.
 
-Sources: the code comments; openauto at `aa90412` (`ServiceFactory.cpp`, `AudioService.cpp`, `AudioInputService.cpp`, `AndroidAutoEntity.cpp`, `VideoService.cpp`, `SensorService.cpp`, `InputService.cpp`); aasdk at `046b3b3` for the value 31. The microphone response that is used differs from openauto's. See [Need to Confirm](architecture.md#need-to-confirm), items 9 and 10.
+Sources: the code comments. The microphone response has two known forms; the choice is recorded in the code. See [Need to Confirm](architecture.md#need-to-confirm), items 9 and 10.
 
 ## Runner
 
