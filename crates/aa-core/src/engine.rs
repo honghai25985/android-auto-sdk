@@ -37,7 +37,7 @@ use crate::messages::{
     ByeByeRequest, ByeByeResponse, ChannelOpenRequest, ChannelOpenResponse, PingRequest,
     PingResponse, ServiceDiscoveryResponse,
 };
-use crate::transmit::SendQueue;
+use crate::transmit::{Header, SendQueue};
 use crate::wire::{
     Assembler, FLAG_CONTROL, FLAG_ENCRYPTED, FLAG_LAST, Frame, FrameDecoder, Message,
 };
@@ -676,7 +676,15 @@ impl Engine {
         }
         let tls = self.tls.as_mut();
         self.transmit
-            .push_encrypted(tls, channel, 0, id, body)
+            .push_encrypted(
+                tls,
+                Header {
+                    channel,
+                    flags: 0,
+                    id,
+                },
+                body,
+            )
             .map_err(|reason| {
                 self.close(reason);
                 SendError::Closed
@@ -809,8 +817,8 @@ impl Engine {
     ///
     /// The reason to close the session.
     fn on_version(&mut self, body: &[u8]) -> Result<(), CloseReason> {
-        // Major, minor and status; settings that may follow are read below.
-        let Some(
+        // Major, minor and status; settings may follow them.
+        let Some((
             &[
                 major_high,
                 major_low,
@@ -819,7 +827,8 @@ impl Engine {
                 status_high,
                 status_low,
             ],
-        ) = body.first_chunk()
+            settings,
+        )) = body.split_first_chunk()
         else {
             return Err(CloseReason::Protocol(CoreError::MalformedMessage {
                 id: VERSION_RESPONSE,
@@ -830,8 +839,7 @@ impl Engine {
         if u16::from_be_bytes([status_high, status_low]) == VERSION_INCOMPATIBLE {
             return Err(CloseReason::IncompatibleVersion { major, minor });
         }
-        self.liveness
-            .use_settings(body.get(6..).unwrap_or_default());
+        self.liveness.use_settings(settings);
         self.services.phone_major = major;
         self.state = State::Handshake;
         self.send_tls_output()?;
@@ -988,9 +996,11 @@ impl Engine {
         let tls = self.tls.as_mut();
         self.transmit.push_encrypted(
             tls,
-            channel,
-            FLAG_CONTROL,
-            CHANNEL_OPEN_RESPONSE,
+            Header {
+                channel,
+                flags: FLAG_CONTROL,
+                id: CHANNEL_OPEN_RESPONSE,
+            },
             &response.encode_to_vec(),
         )?;
         self.open_channels.insert(channel);
@@ -1019,8 +1029,15 @@ impl Engine {
     /// The reason to close the session.
     fn send_encrypted(&mut self, id: u16, body: &[u8]) -> Result<(), CloseReason> {
         let tls = self.tls.as_mut();
-        self.transmit
-            .push_encrypted(tls, CONTROL_CHANNEL, 0, id, body)
+        self.transmit.push_encrypted(
+            tls,
+            Header {
+                channel: CONTROL_CHANNEL,
+                flags: 0,
+                id,
+            },
+            body,
+        )
     }
 
     /// Queues `event`, or closes the session if the queue is full.

@@ -26,6 +26,7 @@ use crate::messages::{
     MediaAck, MediaConfig, MediaSetup, MediaSink, MediaStart, ServiceEntry, VideoEntry,
     VideoFocusNotification, VideoFocusRequest,
 };
+use crate::transmit::Header;
 use crate::{CoreError, FrameRate, Resolution, Service, ServiceKind, VideoConfig};
 
 /// Media data that starts with its timestamp.
@@ -359,6 +360,14 @@ impl Engine {
         body: &[u8],
     ) -> Result<(), CloseReason> {
         let tls = self.tls.as_mut();
-        self.transmit.push_encrypted(tls, channel, 0, id, body)
+        self.transmit.push_encrypted(
+            tls,
+            Header {
+                channel,
+                flags: 0,
+                id,
+            },
+            body,
+        )
     }
 }

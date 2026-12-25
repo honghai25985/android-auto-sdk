@@ -14,6 +14,17 @@ use std::collections::VecDeque;
 use crate::wire::{FLAG_ENCRYPTED, FLAG_FIRST, FLAG_LAST, Frame, encode_frame, fragments};
 use crate::{CloseReason, Tls};
 
+/// Which message an encrypted one is.
+#[derive(Clone, Copy)]
+pub(crate) struct Header {
+    /// Channel of the frames.
+    pub(crate) channel: u8,
+    /// Flags added to those of every frame.
+    pub(crate) flags: u8,
+    /// Message ID.
+    pub(crate) id: u16,
+}
+
 /// Bounded queue of encoded frames.
 pub(crate) struct SendQueue {
     /// Encoded frames, oldest first.
@@ -70,8 +81,8 @@ impl SendQueue {
         Ok(())
     }
 
-    /// Queues a message, each frame encrypted by `tls` on its own. `flags`
-    /// are added to those of every frame.
+    /// Queues a message as `header` says, each frame encrypted by `tls` on its
+    /// own.
     ///
     /// # Errors
     ///
@@ -80,12 +91,10 @@ impl SendQueue {
     pub(crate) fn push_encrypted(
         &mut self,
         tls: &mut dyn Tls,
-        channel: u8,
-        flags: u8,
-        id: u16,
+        header: Header,
         body: &[u8],
     ) -> Result<(), CloseReason> {
-        let message = message(id, body);
+        let message = message(header.id, body);
         // Checked before encrypting, because TLS holds output without a limit.
         if message.len() > self.limit - self.bytes {
             return Err(CloseReason::Overflow);
@@ -96,8 +105,8 @@ impl SendQueue {
             let mut payload = Vec::new();
             tls.take_output(&mut payload);
             self.push(&Frame {
-                channel,
-                flags: fragment.flags | flags | FLAG_ENCRYPTED,
+                channel: header.channel,
+                flags: fragment.flags | header.flags | FLAG_ENCRYPTED,
                 // The plaintext length, as aasdk sends it and as a phone states it in
                 // its own frames (TC-916).
                 total_len: fragment.total_len,
