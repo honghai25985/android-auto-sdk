@@ -15,8 +15,11 @@ const DEFAULT_MAX_INBOUND_BYTES: usize = 1024 * 1024;
 
 /// Default of [`Limits::max_pending_events`].
 ///
-/// Source: project default; a caller drains events after each `receive`.
-const DEFAULT_MAX_PENDING_EVENTS: usize = 256;
+/// Source: project default. A caller can poll only between `receive` calls, so
+/// the value is above what one 16 KiB read can produce. The smallest frame that
+/// yields an event is 27 bytes (frame header 4, TLS record header 5, message ID
+/// 2, ChaCha20-Poly1305 tag 16; AES-GCM suites need more): 606 per read.
+const DEFAULT_MAX_PENDING_EVENTS: usize = 1024;
 
 /// Default of [`Limits::max_pending_transmit_bytes`], in bytes (1 MiB).
 ///
@@ -47,7 +50,7 @@ pub struct Limits {
     /// Default: 4 MiB.
     pub max_message_bytes: usize,
     /// Most events that wait to be polled. One more closes the session, and
-    /// the closing event is added on top. Default: 256.
+    /// the closing event is added on top. Default: 1024.
     pub max_pending_events: usize,
     /// Most bytes of frames that wait to be sent. More closes the session.
     /// Default: 1 MiB.

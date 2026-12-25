@@ -380,3 +380,22 @@ fn plaintext_during_the_handshake_closes() {
         CloseReason::Protocol(CoreError::MalformedMessage { id: 3 })
     );
 }
+
+/// With the default limits, one full read of the smallest encrypted messages
+/// does not overflow before the caller can poll.
+///
+/// Test case: TC-113
+/// Verifies: Q-02
+#[test]
+fn one_read_of_small_messages_fits_the_defaults() {
+    // 27 bytes is the smallest frame with a TLS record that holds a message
+    // ID: header, then 23 bytes that the stand-in "decrypts" by dropping one.
+    let mut frame = vec![0, 0x0B, 0, 23, b'E', 0, 5];
+    frame.resize(27, 0);
+    let count = 16 * 1024 / frame.len();
+    let mut engine = authenticated(Limits::default());
+    engine.receive(&frame.repeat(count));
+    let all = events(&mut engine);
+    assert_eq!(all.len(), count);
+    assert!(matches!(all.last(), Some(Event::Unhandled { .. })));
+}

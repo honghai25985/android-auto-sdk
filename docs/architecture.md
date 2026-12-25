@@ -223,6 +223,7 @@ The core must take these steps in order on channel 0, all without encryption. Th
 | Authentication complete | Head unit | 4 | Status 0 |
 
 - A message that the current step does not expect must end the session.
+- The caller must pass at most 16 KiB of received bytes per call and then take the events. The default event limit of 1024 is above what one such call can produce.
 - Decrypted data before authentication complete must end the session.
 - A frame must be unencrypted before authentication complete and encrypted after it.
 - Events that wait to be read, and frames that wait to be sent, must be bounded. Passing a limit ends the session.

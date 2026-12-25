@@ -18,7 +18,7 @@ use aa_core::Limits;
 fn limits_have_defaults_and_builders() {
     let defaults = Limits::default();
     assert_eq!(defaults.max_inbound_bytes, 1024 * 1024);
-    assert_eq!(defaults.max_pending_events, 256);
+    assert_eq!(defaults.max_pending_events, 1024);
     assert_eq!(defaults.max_pending_transmit_bytes, 1024 * 1024);
 
     let limits = defaults

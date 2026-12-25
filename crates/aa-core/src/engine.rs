@@ -201,7 +201,9 @@ impl Engine {
     /// every frame they complete. After the session closed they are ignored.
     ///
     /// One call must not exceed the free space of the inbound buffer
-    /// ([`Limits::max_inbound_bytes`]); read in pieces well below that limit.
+    /// ([`Limits::max_inbound_bytes`]). Events can only be polled between
+    /// calls, so pass at most 16 KiB per call: more can fill the event queue
+    /// ([`Limits::max_pending_events`]) and close a healthy session.
     ///
     /// A failure closes the session and is reported as [`Event::Closed`].
     /// May allocate; never blocks.
