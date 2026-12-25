@@ -58,6 +58,13 @@ const RESOLUTION: Resolution = Resolution::R800x480;
 /// default in `src/autoapp/Configuration/Configuration.cpp` at `aa90412`.
 /// Unverified.
 const DENSITY_DPI: u16 = 140;
+/// Sessions in a row that the window may fail to keep up with before the
+/// program stops, because another one would end the same way. Project default,
+/// not measured.
+const MAX_SESSIONS_BEHIND: u8 = 3;
+/// Video that the window takes for this long without a failure has kept up, so
+/// the sessions before it are not counted. Project default, not measured.
+const KEPT_UP: Duration = Duration::from_secs(60);
 
 /// A window: where the video goes and touches come from.
 pub(crate) trait Screen: VideoOutput + TouchSource {}
@@ -98,6 +105,10 @@ struct App {
     stop: Arc<AtomicBool>,
     /// Whether the window lost the stream, so that the session has to end.
     behind: bool,
+    /// Sessions in a row that ended that way.
+    sessions_behind: u8,
+    /// When the video of the current session started, if it has.
+    video_since: Option<Instant>,
     /// Why the window ended.
     failure: Option<String>,
 }
@@ -111,18 +122,24 @@ impl App {
             screen,
             stop: Arc::new(AtomicBool::new(false)),
             behind: false,
+            sessions_behind: 0,
+            video_since: None,
             failure: None,
         }
     }
 
-    /// Passes the video of `event` to the window.
+    /// Passes the video of `event` to the window, and notes when a stream
+    /// started.
     fn show(&mut self, event: &Event) {
         let Some(screen) = &mut self.screen else {
             return;
         };
         let shown = match event {
             // A new stream starts with its own configuration.
-            Event::VideoStarted { .. } => screen.restart(),
+            Event::VideoStarted { .. } => {
+                self.video_since = Some(Instant::now());
+                screen.restart()
+            }
             Event::VideoData {
                 data, timestamp_us, ..
             } if !self.behind => screen.push(data, *timestamp_us),
@@ -135,19 +152,31 @@ impl App {
     }
 
     /// Ends the session if only the stream failed, so that the next one starts
-    /// a new stream, and the program if the window ended.
+    /// a new stream, and the program if the window ended or has failed in
+    /// [`MAX_SESSIONS_BEHIND`] sessions in a row.
     fn fail(&mut self, error: &VideoError) {
-        if matches!(error, VideoError::Full | VideoError::Stream(_)) {
+        if !matches!(error, VideoError::Full | VideoError::Stream(_)) {
+            self.end(error.to_string());
+            return;
+        }
+        if self.behind {
+            return;
+        }
+        self.behind = true;
+        self.sessions_behind = self.sessions_behind.saturating_add(1);
+        if self.sessions_behind < MAX_SESSIONS_BEHIND {
             eprintln!("{error}; starting a new session");
-            self.behind = true;
         } else {
-            self.end(error);
+            self.end(format!(
+                "{error}, in {MAX_SESSIONS_BEHIND} sessions in a row; this machine may be \
+                 too slow for the video, or the stream is damaged"
+            ));
         }
     }
 
-    /// Stops the program because of `error`, keeping the first reason.
-    fn end(&mut self, error: &VideoError) {
-        self.failure.get_or_insert_with(|| error.to_string());
+    /// Stops the program because of `reason`, keeping the first one.
+    fn end(&mut self, reason: String) {
+        self.failure.get_or_insert(reason);
         self.stop.store(true, Ordering::Relaxed);
     }
 
@@ -212,6 +241,7 @@ impl Host for App {
             ];
         }
         self.behind = false;
+        self.video_since = None;
         if let Some(screen) = &mut self.screen {
             screen.reset_touch();
         }
@@ -219,12 +249,17 @@ impl Host for App {
     }
 
     /// Sends the touches on the window, ends a session whose video the window
-    /// could not take, and stops the program if the window has ended.
+    /// could not take, stops the program if the window has ended, and starts
+    /// the failed-session count again after [`KEPT_UP`] of video.
     fn drive(&mut self, engine: &mut Engine, now: Instant) {
         if self.behind {
             engine.shutdown(now);
         }
         self.check_window();
+        let kept_up = |since| now.saturating_duration_since(since) >= KEPT_UP;
+        if !self.behind && self.video_since.is_some_and(kept_up) {
+            self.sessions_behind = 0;
+        }
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -541,6 +576,50 @@ mod tests {
             assert!(app.stop.load(Ordering::Relaxed));
             assert_eq!(app.failure, Some(closed.to_string()));
         }
+    }
+
+    /// A window that falls behind in session after session stops the program,
+    /// also with a session without video in between.
+    ///
+    /// Test case: TC-237
+    /// Verifies: F-07, Q-02
+    #[test]
+    fn a_window_that_keeps_falling_behind_stops_the_program() {
+        let (mut app, _, _, _) = running();
+        for _ in 1..MAX_SESSIONS_BEHIND {
+            app.engine(Instant::now()).expect("engine");
+            app.fail(&VideoError::Full);
+            // Reported again before the session has ended.
+            app.fail(&VideoError::Full);
+            // A session that shows no video.
+            let mut engine = app.engine(Instant::now()).expect("engine");
+            app.drive(&mut engine, Instant::now() + KEPT_UP);
+        }
+        assert!(!app.stop.load(Ordering::Relaxed));
+        app.engine(Instant::now()).expect("engine");
+        app.fail(&VideoError::Full);
+        assert!(app.stop.load(Ordering::Relaxed));
+        let failure = app.failure.expect("a reason");
+        assert!(failure.contains("sessions in a row"), "{failure}");
+    }
+
+    /// A window that showed video for a while before falling behind starts the
+    /// count again.
+    ///
+    /// Test case: TC-238
+    /// Verifies: F-07
+    #[test]
+    fn a_window_that_falls_behind_now_and_then_is_kept() {
+        let (mut app, _, _, _) = running();
+        for _ in 0..=MAX_SESSIONS_BEHIND {
+            let mut engine = app.engine(Instant::now()).expect("engine");
+            app.report(Report::Event(&Event::VideoStarted {
+                channel: VIDEO_CHANNEL,
+            }));
+            app.drive(&mut engine, Instant::now() + KEPT_UP);
+            app.fail(&VideoError::Full);
+        }
+        assert!(!app.stop.load(Ordering::Relaxed));
     }
 
     /// Each session starts with no finger down.

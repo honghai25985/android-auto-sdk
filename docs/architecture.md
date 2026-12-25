@@ -366,7 +366,7 @@ The bindings must be behind a cargo feature that is off by default, so that the 
 - A sink name that is not an element must be refused.
 - No call may block on the video. More than 4 MiB of video that waits to be decoded must end the session, so that the next one starts a new stream. At most 256 window events may wait; more are dropped, and then every finger is lifted.
 - A new stream must restart the pipeline and keep its window.
-- An error of the sink, such as a closed window, must end the program. Another error of the pipeline must end only the session, so that the next one starts a new stream.
+- An error of the sink, such as a closed window, must end the program. Another error of the pipeline must end only the session, so that the next one starts a new stream. After three sessions in a row in which the window could not keep up with or could not decode the video, the program must end and say so. A minute of video without such a failure must start the count again.
 - Each piece of the stream is taken as one whole picture, so that it is shown at once.
 - A closed window must be noticed without video, also between sessions, and must end the program.
 - A new session must start with no finger down.
