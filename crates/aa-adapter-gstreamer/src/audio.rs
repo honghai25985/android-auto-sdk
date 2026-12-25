@@ -6,7 +6,7 @@
 //! Does not own: which streams there are or how loud each should be.
 //!
 //! Dependencies: `aa-core`, `aa-platform`, `GStreamer` 1.22 or later with its base
-//! plugins.
+//! plugins, the `part` module.
 //!
 //! Constraints: [`GstAudioOutput::push`] and
 //! [`GstAudioInput`]'s `poll` do not block; `GStreamer` plays on
@@ -17,6 +17,8 @@ use aa_platform::{AudioError, AudioInput, AudioOutput};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app::{AppSink, AppSrc};
+
+use crate::part::{Ends, failure, part};
 
 /// Bytes of one sample: signed 16 bits.
 const SAMPLE_BYTES: u64 = 2;
@@ -65,30 +67,28 @@ pub struct GstAudioOutput {
 
 impl GstAudioOutput {
     /// Returns a running pipeline that plays `rate` samples a second on
-    /// `channels` interleaved channels to the element named `sink`, such as
-    /// `autoaudiosink`. `rate` and `channels` must be above 0. Allocates and
+    /// `channels` interleaved channels into `sink`: an element such as
+    /// `autoaudiosink`, or a `gst-launch-1.0` description that takes raw audio
+    /// and ends in a sink, such as `audioconvert ! alsasink device=default`.
+    /// It may name any element, so it must come from whoever runs the program,
+    /// never from the phone. `rate` and `channels` must be above 0. Allocates and
     /// starts `GStreamer` threads.
     ///
     /// # Errors
     ///
-    /// [`AudioError`] if `GStreamer` cannot start, there is no element `sink`,
-    /// or the sound device cannot be opened.
+    /// [`AudioError`] if `GStreamer` cannot start, `sink` cannot be used, or
+    /// the sound device cannot be opened.
     ///
     /// Satisfies: F-11, Q-01
     pub fn new(sink: &str, rate: u32, channels: u32) -> Result<Self, AudioError> {
         gst::init().map_err(failed)?;
-        // Only an element name: the text becomes part of a pipeline below.
-        if gst::ElementFactory::find(sink).is_none() {
-            return Err(failed(format!("there is no audio sink {sink}")));
-        }
         // No `queue`: the source has its own thread. The sink keeps its default
         // synchronisation; each buffer says when it is to be played (see
         // `push`).
         let description = format!(
             "appsrc name=source is-live=true format=time \
              caps=audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels={channels} \
-             ! audioconvert ! audioresample ! volume name=volume \
-             ! {sink} name=speaker"
+             ! audioconvert ! audioresample ! volume name=volume"
         );
         let pipeline = gst::parse::launch(&description)
             .map_err(failed)?
@@ -103,6 +103,16 @@ impl GstAudioOutput {
             .downcast::<AppSrc>()
             .map_err(|_| failed("the source is missing"))?;
         let volume = element("volume")?;
+        // A sink named alone keeps the name `speaker`, for a caller to find.
+        let speaker = match gst::ElementFactory::find(sink) {
+            Some(_) => part(&format!("{sink} name=speaker"), Ends::Sink),
+            None => part(sink, Ends::Sink),
+        }
+        .map_err(failed)?;
+        pipeline.add(&speaker).map_err(failed)?;
+        volume
+            .link(&speaker)
+            .map_err(|error| failed(failure(sink, error)))?;
         let frame_bytes = SAMPLE_BYTES * u64::from(channels);
         let output = Self {
             pipeline,
@@ -118,7 +128,7 @@ impl GstAudioOutput {
             .map_err(failed)?;
         // With no usable device, `autoaudiosink` plays into a `fakesink` and
         // only warns.
-        if sink != "fakesink" && contains(&output.pipeline, "fakesink") {
+        if fell_back(&output.pipeline, "autoaudiosink", "fakesink") {
             return Err(failed(format!("{sink} found no sound device")));
         }
         Ok(output)
@@ -216,32 +226,32 @@ pub struct GstAudioInput {
     pipeline: gst::Pipeline,
     /// Where samples come out.
     sink: AppSink,
-    /// Name of the source element.
+    /// What the caller said to record from.
     source: String,
     /// Whether it records.
     recording: bool,
 }
 
 impl GstAudioInput {
-    /// Returns a stopped pipeline that records from the element named
-    /// `source`, such as `autoaudiosrc`. No device is opened. Allocates.
+    /// Returns a stopped pipeline that records from `source`: an element such
+    /// as `autoaudiosrc`, or a `gst-launch-1.0` description that starts with a
+    /// source and gives raw audio, such as `pulsesrc ! audioconvert`. It may
+    /// name any element, so it must come from whoever runs the program, never
+    /// from the phone. No device is opened. Allocates.
     ///
     /// # Errors
     ///
-    /// [`AudioError`] if `GStreamer` cannot start or there is no element
-    /// `source`.
+    /// [`AudioError`] if `GStreamer` cannot start or `source` cannot be used.
     ///
     /// Satisfies: F-12, Q-01
     pub fn new(source: &str) -> Result<Self, AudioError> {
         gst::init().map_err(failed)?;
-        // Only an element name: the text becomes part of a pipeline below.
-        if gst::ElementFactory::find(source).is_none() {
-            return Err(failed(format!("there is no audio source {source}")));
-        }
+        // `sync=true`: a source that is not live, such as `audiotestsrc`,
+        // would otherwise record as fast as it can.
         let description = format!(
-            "{source} ! audioconvert ! audioresample \
+            "audioconvert name=convert ! audioresample \
              ! audio/x-raw,format=S16LE,layout=interleaved,rate={MICROPHONE_RATE_HZ},channels=1 \
-             ! appsink name=recorded sync=false drop=true max-buffers={MAX_RECORDED}"
+             ! appsink name=recorded sync=true drop=true max-buffers={MAX_RECORDED}"
         );
         let pipeline = gst::parse::launch(&description)
             .map_err(failed)?
@@ -251,6 +261,14 @@ impl GstAudioInput {
             .by_name("recorded")
             .and_then(|element| element.downcast::<AppSink>().ok())
             .ok_or_else(|| failed("the sink is missing"))?;
+        let microphone = part(source, Ends::Source).map_err(failed)?;
+        let convert = pipeline
+            .by_name("convert")
+            .ok_or_else(|| failed("the converter is missing"))?;
+        pipeline.add(&microphone).map_err(failed)?;
+        microphone
+            .link(&convert)
+            .map_err(|error| failed(failure(source, error)))?;
         Ok(Self {
             pipeline,
             sink,
@@ -290,7 +308,7 @@ impl AudioInput for GstAudioInput {
         }
         // As for the output: with no device, `autoaudiosrc` records from a
         // `fakesrc`.
-        if self.source != "fakesrc" && contains(&self.pipeline, "fakesrc") {
+        if fell_back(&self.pipeline, "autoaudiosrc", "fakesrc") {
             self.stop();
             return Err(failed(format!("{} found no microphone", self.source)));
         }
@@ -336,14 +354,26 @@ impl Drop for GstAudioInput {
     }
 }
 
-/// Whether an element of `pipeline` was made by the factory `name`.
-fn contains(pipeline: &gst::Pipeline, name: &str) -> bool {
+/// Whether an element of the factory `auto` in `pipeline` holds one of the
+/// factory `fake`, its stand-in when there is no device.
+fn fell_back(pipeline: &gst::Pipeline, auto: &str, fake: &str) -> bool {
+    let made_by = |element: &gst::Element, name: &str| {
+        element
+            .factory()
+            .is_some_and(|factory| factory.name() == name)
+    };
     pipeline
         .iterate_recurse()
         .into_iter()
         .flatten()
-        .filter_map(|element| element.factory())
-        .any(|factory| factory.name() == name)
+        .filter(|element| made_by(element, auto))
+        .filter_map(|element| element.downcast::<gst::Bin>().ok())
+        .any(|bin| {
+            bin.iterate_recurse()
+                .into_iter()
+                .flatten()
+                .any(|inner| made_by(&inner, fake))
+        })
 }
 
 /// Returns the next error that `pipeline` reported.

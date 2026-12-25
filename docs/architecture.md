@@ -356,9 +356,9 @@ The message order and values come from [LIVI](https://github.com/f-io/LIVI) at r
 
 ## DS-11 Video window
 
-Covers: F-08, F-09, Q-01, Q-02
+Covers: F-08, F-09, F-11, F-12, Q-01, Q-02
 
-`aa-platform` must define a video output, which takes the encoded stream, and a touch source, which gives touches in pixels of the video. `aa-adapter-gstreamer` implements both with one `GStreamer` pipeline: the stream is decoded and shown by a video sink that the caller names, and the pointer events that the sink sends back become touches. The sink provides the window, so the project has no user interface code.
+`aa-platform` must define a video output, which takes the encoded stream, and a touch source, which gives touches in pixels of the video. `aa-adapter-gstreamer` implements both with one `GStreamer` pipeline: the stream is decoded and shown by elements that the caller may choose, and the pointer events that the sink sends back become touches. The sink provides the window, so the project has no user interface code.
 
 | Approach | Trade-off |
 |---|---|
@@ -366,7 +366,9 @@ Covers: F-08, F-09, Q-01, Q-02
 | `gst-launch-1.0` as a subprocess | No dependency, but the input events do not come back. |
 | Own window and decoder | Much more code and more dependencies. |
 
-The stream must be decoded in software (`avdec_h264` of the libav plugins). A hardware decoder can hold each picture until the next one arrives, which leaves a screen that stops changing one picture behind; `vah264dec` of GStreamer 1.24.2 did so. This holds until hardware decoding is added in M5.
+The caller must be able to replace the decoder and video sink, the audio sink and the audio source with a `gst-launch-1.0` description. The adapter keeps the parts that the protocol needs: the video stream parser, the audio formats, the volume and the bounds. A description may name any element, so it must come from whoever runs the program, never from the phone.
+
+By default the stream must be decoded in software (`avdec_h264` of the libav plugins). A hardware decoder can hold each picture until the next one arrives, which leaves a screen that stops changing one picture behind; `vah264dec` of GStreamer 1.24.2 did so.
 
 That a phone sends one whole picture in each video message is unverified ([Need to Confirm](#need-to-confirm), item 11).
 

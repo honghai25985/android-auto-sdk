@@ -155,6 +155,37 @@ The fake phone uses the channels of the example application, sends the one pictu
 
 The pictures that the window cannot decode in time are not skipped. If more than 4 MiB wait, or the stream cannot be decoded, the application ends the session, and the next session starts a new stream. After three such sessions in a row it stops: the window could not keep up with, or could not decode, the video. A minute of video without such a failure starts the count again.
 
+### Replace the decoder, the sinks or the microphone
+
+Three options take a [GStreamer pipeline description](https://gstreamer.freedesktop.org/documentation/tools/gst-launch.html), the syntax of `gst-launch-1.0`. Quote each description. It may name any element, so only the person who runs the application must write it.
+
+| Option | Replaces | Default | The description must |
+|---|---|---|---|
+| `--video` | Decoder and video sink | `avdec_h264 ! videoconvert ! xvimagesink` | Take H.264 and end in a sink |
+| `--audio-out` | Speakers | `autoaudiosink` | Take raw audio and end in a sink |
+| `--audio-in` | Microphone | `autoaudiosrc` | Start with a source and give raw audio |
+
+`--video` cannot be used with `--sink`. For example:
+
+```bash
+cargo run -p aa-example --features gstreamer -- run --cert <certificate file> --key <key file> --device vvvv:pppp \
+    --video "avdec_h264 ! videoconvert ! glimagesink" \
+    --audio-out "audioconvert ! pulsesink" \
+    --audio-in "pulsesrc"
+```
+
+On a Raspberry Pi 4B this description decodes in hardware, and has run with a phone ([TC-911](verification.md#tc-911)):
+
+```bash
+--video "v4l2h264dec ! videoconvert ! xvimagesink"
+```
+
+The parts need their GStreamer plugins. `pulsesink` and `pulsesrc` are in the good plugins.
+
+- The `--audio-out` description is opened three times, once each for media, speech and system sounds. Choose a device that several streams can share. An Advanced Linux Sound Architecture (ALSA) `hw:` device accepts one stream only, so there is no sound.
+- A hardware video decoder can hold each picture until the next one arrives. The screen then stays one picture behind when it stops changing.
+- Touch works only if the video sink reports it (see the table above).
+
 ## What the application prints
 
 Events go to standard output, failures to standard error. No key, message content or phone name is printed.
@@ -169,8 +200,8 @@ Events go to standard output, failures to standard error. No key, message conten
 | `AudioStarted ...`, `AudioStopped ...` | The phone started or stopped an audio stream |
 | `AudioFocusChanged ...` | The phone took or gave back the audio focus |
 | `MicrophoneOpened ...`, `MicrophoneClosed ...` | The phone started or stopped listening |
-| `no microphone: ...` | Recording is not possible (standard error) |
-| `no sound: ...` | No sound device could be opened (standard error) |
+| `no microphone: ...` | Recording is not possible (standard error), or the `--audio-in` pipeline cannot be used |
+| `no sound: ...` | No sound device could be opened, or the `--audio-out` pipeline cannot be used (standard error) |
 | `...; no sound until the next session` | Playing failed. The sound devices are opened again when each new session starts (standard error) |
 | `Unhandled ...` | The phone sent a message that the application does not handle |
 | `...; starting a new session` | The window fell behind or could not decode the stream (standard error) |
@@ -190,9 +221,9 @@ The exit status is 0 after Enter, 1 for a failure and 2 for a wrong command line
 | `cannot read <file>: ...` | A certificate or key file cannot be read. Nothing was connected. | Check the path and the access rights. |
 | A message about the certificate or private key | A file holds no usable PEM data. | Check the format of both files. |
 | `the phone rejects the protocol version (...)` | The phone does not accept version 6.1. | Report the phone model and the version. |
-| `the video output ended: ...` | The window could not open, or was closed | Check the sink name and the graphical session |
+| `the video output ended: ...` | The window could not open, or was closed | Check the sink name or `--video` description and the graphical session |
 | `..., in 3 sessions in a row; ...` | The window could not keep up with, or could not decode, the video | Run on a faster machine, or check the video stream |
-| `this build has no window; ...` | `--sink` was given without the `gstreamer` feature | Build with the feature |
+| `this build has no window or sound; ...` | `--sink`, `--video`, `--audio-out` or `--audio-in` was given without the `gstreamer` feature | Build with the feature |
 | `TLS failed before the phone accepted: ...` | TLS failed twice in a row and no session had started. The phone may refuse the certificate. | Check that the certificate and key belong together and are accepted by phones. |
 
 The application gives up after `the phone rejects the protocol version` and `TLS failed before the phone accepted`, because connecting again would not help.
@@ -213,6 +244,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
 7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
 8. Whether spoken guidance and system sounds are heard in full, and whether music returns to full volume after a prompt. Music was lowered under navigation prompts with a phone ([TC-909](verification.md#tc-909)), and the byte order of the samples (little-endian) comes from no confirmed source. Listen with a phone.
+9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with devices other than the defaults. Automated tests use test elements only, and one hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911)). Try each with its device, on each distribution and board.
 
 ## Related documents
 

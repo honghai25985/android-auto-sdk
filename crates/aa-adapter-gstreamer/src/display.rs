@@ -6,7 +6,7 @@
 //! Does not own: what an event means for the phone (see `tracker`).
 //!
 //! Dependencies: `gstreamer`, `gstreamer-app`, `gstreamer-video`,
-//! `aa-platform`, the `tracker` module.
+//! `aa-platform`, the `part` and `tracker` modules.
 //!
 //! Constraints: no call blocks on the video. `GStreamer` runs its own threads;
 //! events cross to the caller's thread through a bounded queue.
@@ -23,6 +23,7 @@ use gstreamer::prelude::*;
 use gstreamer_app::AppSrc;
 use gstreamer_video::video_event::NavigationEvent;
 
+use crate::part::{Ends, failure, part};
 use crate::{PointerEvent, TouchTracker};
 
 /// Most bytes of video that wait to be decoded (4 MiB, the largest message of
@@ -62,8 +63,8 @@ pub struct GstDisplay {
     events: Receiver<PointerEvent>,
     /// Set when an event was dropped, which may have been a release.
     lost: Arc<AtomicBool>,
-    /// The sink, whose errors end the window.
-    screen: gst::Element,
+    /// The sinks, whose errors end the window.
+    sinks: Vec<gst::Element>,
     /// The fingers that are down.
     tracker: TouchTracker,
     /// Touches made from events and not yet taken.
@@ -75,8 +76,9 @@ pub struct GstDisplay {
 impl GstDisplay {
     /// Returns a running pipeline that shows video of `width` by `height`
     /// pixels in the video sink element named `sink`, such as `xvimagesink`.
-    /// The window appears with the first picture. Allocates and starts
-    /// `GStreamer` threads.
+    /// The window appears with the first picture. The stream is decoded in
+    /// software by `avdec_h264`, named `decoder`; the sink is named `screen`.
+    /// Allocates and starts `GStreamer` threads.
     ///
     /// # Errors
     ///
@@ -90,11 +92,32 @@ impl GstDisplay {
         if gst::ElementFactory::find(sink).is_none() {
             return Err(closed(format!("there is no video sink {sink}")));
         }
-        let (pipeline, screen) = build_pipeline(sink)?;
-        let source = pipeline
-            .by_name("source")
-            .and_then(|element| element.downcast::<AppSrc>().ok())
-            .ok_or_else(|| closed("the source is missing"))?;
+        Self::with_pipeline(
+            &format!("avdec_h264 name=decoder ! videoconvert ! {sink} name=screen"),
+            width,
+            height,
+        )
+    }
+
+    /// As [`new`](Self::new), with the decoder and the sink as `description`
+    /// says, in the syntax of `gst-launch-1.0`, such as
+    /// `v4l2h264dec ! videoconvert ! waylandsink`. It takes H.264 with start
+    /// codes, one picture a buffer, and must end in a sink. Every sink in it,
+    /// outside a `( )` group, is set to show pictures at once. Touches arrive only if a sink reports
+    /// pointer or touch events.
+    ///
+    /// The description may name any element, so it must come from whoever runs
+    /// the program, never from the phone.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::Closed`] with the reason if `GStreamer` cannot start or
+    /// the description cannot be used.
+    ///
+    /// Satisfies: F-08, F-09, Q-01, DS-11
+    pub fn with_pipeline(description: &str, width: u16, height: u16) -> Result<Self, VideoError> {
+        gst::init().map_err(closed)?;
+        let (pipeline, source, sinks) = build_pipeline(description)?;
         let (sender, events) = sync_channel(MAX_WAITING_EVENTS);
         let lost = Arc::new(AtomicBool::new(false));
         forward_events(&source, sender, Arc::clone(&lost))?;
@@ -103,7 +126,7 @@ impl GstDisplay {
             source,
             events,
             lost,
-            screen,
+            sinks,
             tracker: TouchTracker::new(width, height),
             touches: VecDeque::new(),
             failure: None,
@@ -194,8 +217,9 @@ impl VideoOutput for GstDisplay {
             };
             let reason = error.error().to_string();
             let of_sink = message.src().is_some_and(|source| {
-                source == self.screen.upcast_ref::<gst::Object>()
-                    || source.has_as_ancestor(&self.screen)
+                self.sinks.iter().any(|sink| {
+                    source == sink.upcast_ref::<gst::Object>() || source.has_as_ancestor(sink)
+                })
             });
             if of_sink {
                 self.failure.get_or_insert(reason);
@@ -244,34 +268,46 @@ impl Drop for GstDisplay {
     }
 }
 
-/// Returns a stopped pipeline that decodes into the element `sink`, and that
-/// element.
+/// Returns a stopped pipeline that feeds the video part `description`, where
+/// the stream enters it, and the sinks of that part.
 ///
 /// # Errors
 ///
 /// [`VideoError::Closed`] if it cannot be built.
-fn build_pipeline(sink: &str) -> Result<(gst::Pipeline, gst::Element), VideoError> {
+fn build_pipeline(
+    description: &str,
+) -> Result<(gst::Pipeline, AppSrc, Vec<gst::Element>), VideoError> {
     // `alignment=au`: each piece of the stream is a whole picture, so it is
     // shown without waiting for the next one. That the phone sends one picture
-    // per message is unverified. The decoder is the software one: a hardware
-    // one, such as `vah264dec` 1.24, holds each picture until the next arrives.
-    let description = format!(
+    // per message is unverified. `new` decodes in software: a hardware decoder,
+    // such as `vah264dec` 1.24, holds each picture until the next arrives.
+    let pipeline = gst::parse::launch(
         "appsrc name=source is-live=true format=time do-timestamp=true \
          caps=video/x-h264,stream-format=byte-stream,alignment=au \
-         ! h264parse ! avdec_h264 name=decoder ! videoconvert ! {sink} name=screen"
-    );
-    let pipeline = gst::parse::launch(&description)
-        .map_err(closed)?
-        .downcast::<gst::Pipeline>()
-        .map_err(|_| closed("not a pipeline"))?;
-    let screen = pipeline
-        .by_name("screen")
-        .ok_or_else(|| closed("the sink is missing"))?;
+         ! h264parse name=parser",
+    )
+    .map_err(closed)?
+    .downcast::<gst::Pipeline>()
+    .map_err(|_| closed("not a pipeline"))?;
+    // Found before the caller's elements, which may have these names, are in.
+    let source = pipeline
+        .by_name("source")
+        .and_then(|element| element.downcast::<AppSrc>().ok())
+        .ok_or_else(|| closed("the source is missing"))?;
+    let parser = pipeline
+        .by_name("parser")
+        .ok_or_else(|| closed("the parser is missing"))?;
+    let shows = part(description, Ends::Sink).map_err(closed)?;
+    pipeline.add(&shows).map_err(closed)?;
+    parser
+        .link(&shows)
+        .map_err(|error| closed(failure(description, error)))?;
+    let sinks: Vec<gst::Element> = shows.iterate_sinks().into_iter().flatten().collect();
     // Show each picture at once: a late one is worse than an uneven pace.
-    if screen.has_property("sync") {
-        screen.set_property("sync", false);
+    for sink in sinks.iter().filter(|sink| sink.has_property("sync")) {
+        sink.set_property("sync", false);
     }
-    Ok((pipeline, screen))
+    Ok((pipeline, source, sinks))
 }
 
 /// Returns the error of an output that cannot go on because of `reason`.

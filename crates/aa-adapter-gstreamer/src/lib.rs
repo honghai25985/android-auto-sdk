@@ -18,6 +18,8 @@
 mod audio;
 #[cfg(feature = "gstreamer")]
 mod display;
+#[cfg(feature = "gstreamer")]
+mod part;
 mod tracker;
 
 #[cfg(feature = "gstreamer")]

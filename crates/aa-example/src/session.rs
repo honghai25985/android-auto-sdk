@@ -71,6 +71,10 @@ const MAX_SESSIONS_BEHIND: u8 = 3;
 /// Video that the window takes for this long without a failure has kept up, so
 /// the sessions before it are not counted. Project default, not measured.
 const KEPT_UP: Duration = Duration::from_secs(60);
+/// Most recorded pieces sent in one turn of the session, so that a microphone
+/// that always has more cannot hold it up. Far above what arrives between two
+/// turns. Project default.
+const MAX_RECORDED_A_TURN: u32 = 100;
 
 /// A window: where the video goes and touches come from.
 pub(crate) trait Screen: VideoOutput + TouchSource {}
@@ -95,8 +99,22 @@ pub(crate) struct Settings {
     pub key: PathBuf,
     /// Where the phone is.
     pub link: Link,
-    /// Video sink element to show the video in, if one was named.
+    /// What shows, plays and records.
+    pub pipelines: Pipelines,
+}
+
+/// What the command line says about showing, playing and recording. Each is
+/// `None` for the default.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Pipelines {
+    /// Video sink element, behind the software decoder.
     pub sink: Option<String>,
+    /// Decoder and sink of the video, instead of `sink`.
+    pub video: Option<String>,
+    /// Where each audio stream is played.
+    pub audio_out: Option<String>,
+    /// What records the microphone.
+    pub audio_in: Option<String>,
 }
 
 /// The application as the runner sees it.
@@ -186,12 +204,13 @@ impl App {
         }
     }
 
-    /// Sends what the microphone recorded.
+    /// Sends what the microphone recorded, at most [`MAX_RECORDED_A_TURN`]
+    /// pieces.
     fn send_recorded(&mut self, engine: &mut Engine, now: Instant) {
         let Some(microphone) = &mut self.microphone else {
             return;
         };
-        loop {
+        for _ in 0..MAX_RECORDED_A_TURN {
             match microphone.poll() {
                 // Sound for a session that is ending has nowhere to go.
                 Ok(Some(samples)) => {
@@ -388,11 +407,11 @@ pub(crate) fn run_command(settings: &Settings) -> Result<(), String> {
     let certificate = read(&settings.certificate)?;
     let key = read(&settings.key)?;
     let tls = TlsClient::new(&certificate, &key).map_err(|error| error.to_string())?;
-    let screen = open_screen(settings.sink.as_deref())?;
+    let screen = open_screen(&settings.pipelines)?;
     let mut app = App::new(tls, settings.link, screen);
     if app.screen.is_some() {
-        app.sound = open_sound();
-        app.microphone = open_microphone();
+        app.sound = open_sound(settings.pipelines.audio_out.as_deref());
+        app.microphone = open_microphone(settings.pipelines.audio_in.as_deref());
     }
     let stop = Arc::clone(&app.stop);
     stop_on_input(Arc::clone(&stop));
@@ -401,17 +420,23 @@ pub(crate) fn run_command(settings: &Settings) -> Result<(), String> {
     app.failure.map_or(Ok(()), Err)
 }
 
-/// Opens a window in the video sink `sink`, `xvimagesink` if none is named.
+/// Opens a window: with the video pipeline of `pipelines`, or else in its video
+/// sink, `xvimagesink` if none is named.
 ///
 /// # Errors
 ///
 /// A message for the user if `GStreamer` cannot open it.
 #[cfg(feature = "gstreamer")]
-fn open_screen(sink: Option<&str>) -> Result<Option<Box<dyn Screen>>, String> {
+fn open_screen(pipelines: &Pipelines) -> Result<Option<Box<dyn Screen>>, String> {
+    use aa_adapter_gstreamer::GstDisplay;
+
     let (width, height) = RESOLUTION.size();
-    let sink = sink.unwrap_or("xvimagesink");
-    let display = aa_adapter_gstreamer::GstDisplay::new(sink, width, height)
-        .map_err(|error| error.to_string())?;
+    let sink = pipelines.sink.as_deref().unwrap_or("xvimagesink");
+    let display = match &pipelines.video {
+        Some(video) => GstDisplay::with_pipeline(video, width, height),
+        None => GstDisplay::new(sink, width, height),
+    };
+    let display = display.map_err(|error| error.to_string())?;
     Ok(Some(Box::new(display)))
 }
 
@@ -419,21 +444,23 @@ fn open_screen(sink: Option<&str>) -> Result<Option<Box<dyn Screen>>, String> {
 ///
 /// # Errors
 ///
-/// A message for the user if `sink` asks for a window.
+/// A message for the user if `pipelines` names any.
 #[cfg(not(feature = "gstreamer"))]
-fn open_screen(sink: Option<&str>) -> Result<Option<Box<dyn Screen>>, String> {
-    match sink {
-        None => Ok(None),
-        Some(_) => Err("this build has no window; build with --features gstreamer".to_owned()),
+fn open_screen(pipelines: &Pipelines) -> Result<Option<Box<dyn Screen>>, String> {
+    if *pipelines == Pipelines::default() {
+        return Ok(None);
     }
+    Err("this build has no window or sound; build with --features gstreamer".to_owned())
 }
 
-/// Opens the speakers, or says why there is no sound and returns `None`.
+/// Opens the speakers that `pipeline` describes, `autoaudiosink` if none, or
+/// says why there is no sound and returns `None`.
 #[cfg(feature = "gstreamer")]
-fn open_sound() -> Option<Sound> {
-    let open = |stream: AudioStream| {
+fn open_sound(pipeline: Option<&str>) -> Option<Sound> {
+    let pipeline = pipeline.unwrap_or("autoaudiosink").to_owned();
+    let open = move |stream: AudioStream| {
         aa_adapter_gstreamer::GstAudioOutput::new(
-            "autoaudiosink",
+            &pipeline,
             stream.sample_rate_hz(),
             stream.channels(),
         )
@@ -451,11 +478,11 @@ fn open_sound() -> Option<Sound> {
         .ok()
 }
 
-/// Returns the default microphone, which is not opened yet, or says why there
-/// is none.
+/// Returns the microphone that `pipeline` describes, `autoaudiosrc` if none,
+/// which is not opened yet, or says why there is none.
 #[cfg(feature = "gstreamer")]
-fn open_microphone() -> Option<Box<dyn AudioInput>> {
-    aa_adapter_gstreamer::GstAudioInput::new("autoaudiosrc")
+fn open_microphone(pipeline: Option<&str>) -> Option<Box<dyn AudioInput>> {
+    aa_adapter_gstreamer::GstAudioInput::new(pipeline.unwrap_or("autoaudiosrc"))
         .map(|input| Box::new(input) as Box<dyn AudioInput>)
         .map_err(|error| eprintln!("no microphone: {error}"))
         .ok()
@@ -463,13 +490,13 @@ fn open_microphone() -> Option<Box<dyn AudioInput>> {
 
 /// Returns no microphone: this build has no window either.
 #[cfg(not(feature = "gstreamer"))]
-fn open_microphone() -> Option<Box<dyn AudioInput>> {
+fn open_microphone(_pipeline: Option<&str>) -> Option<Box<dyn AudioInput>> {
     None
 }
 
 /// Returns no speakers: this build has no window either.
 #[cfg(not(feature = "gstreamer"))]
-fn open_sound() -> Option<Sound> {
+fn open_sound(_pipeline: Option<&str>) -> Option<Sound> {
     None
 }
 
@@ -829,6 +856,48 @@ mod tests {
         pump(&mut app, &mut engine, &mut phone);
         app.report(Report::LinkLost(&TransportError::Closed));
         assert!(!*recording.borrow());
+    }
+
+    /// A microphone that always has more does not hold up the session.
+    ///
+    /// Test case: TC-262
+    /// Verifies: F-12, Q-02
+    #[test]
+    fn an_endless_microphone_does_not_hold_the_session() {
+        /// A stand-in microphone that always has another piece.
+        struct Endless(Rc<RefCell<u32>>);
+        impl AudioInput for Endless {
+            /// Records.
+            ///
+            /// # Errors
+            ///
+            /// None.
+            fn start(&mut self) -> Result<(), AudioError> {
+                Ok(())
+            }
+
+            /// Stops.
+            fn stop(&mut self) {}
+
+            /// Returns sound, and fails after far more pieces than one turn
+            /// may take.
+            ///
+            /// # Errors
+            ///
+            /// After 10,000 pieces.
+            fn poll(&mut self) -> Result<Option<Vec<u8>>, AudioError> {
+                *self.0.borrow_mut() += 1;
+                if *self.0.borrow() > 10_000 {
+                    return Err(AudioError("never ended".to_owned()));
+                }
+                Ok(Some(b"pcm".to_vec()))
+            }
+        }
+        let (mut app, mut engine, ..) = running();
+        let polls = Rc::new(RefCell::new(0));
+        app.microphone = Some(Box::new(Endless(Rc::clone(&polls))));
+        app.drive(&mut engine, Instant::now());
+        assert_eq!(*polls.borrow(), MAX_RECORDED_A_TURN);
     }
 
     /// Each session starts with no finger down.

@@ -197,3 +197,79 @@ fn a_lost_release_lifts_the_finger() {
         Some(TouchAction::Up)
     );
 }
+
+/// A described pipeline shows the stream and reports touches, and the errors of
+/// its sink end the window.
+///
+/// Test case: TC-256
+/// Verifies: F-08, F-09
+#[test]
+fn a_described_pipeline_shows_and_touches() {
+    let description = "queue ! avdec_h264 ! videoconvert ! fakesink name=mine sync=true";
+    let mut display = GstDisplay::with_pipeline(description, 800, 480).expect("display");
+    display.push(STREAM, Some(1)).expect("push");
+    let sink = display.pipeline().by_name("mine").expect("sink");
+    // The window shows each picture at once, whatever the description says.
+    assert!(!sink.property::<bool>("sync"));
+    let pad = sink.static_pad("sink").expect("pad");
+    wait_until(|| pad.current_caps().is_some());
+    let _ = pad.push_event(NavigationEvent::new_mouse_button_press(1, 4.0, 2.0).build());
+    wait_until(|| display.poll_touch().is_some());
+    gstreamer::element_error!(sink, gstreamer::ResourceError::NotFound, ["window closed"]);
+    assert!(matches!(display.check(), Err(VideoError::Closed(_))));
+}
+
+/// A description that cannot take the video, or names no element that exists,
+/// is refused.
+///
+/// Test case: TC-257
+/// Verifies: F-08, Q-01
+#[test]
+fn unusable_video_pipeline_is_refused() {
+    for description in [
+        "videoconvert",
+        "videotestsrc ! fakesink",
+        "avdec_h264 ! no-such-element",
+        "",
+    ] {
+        let refused = GstDisplay::with_pipeline(description, 800, 480).map(drop);
+        assert!(
+            matches!(refused, Err(VideoError::Closed(_))),
+            "{description:?}: {refused:?}"
+        );
+    }
+}
+
+/// Elements that make their pads while running, such as `decodebin`, can be
+/// used, and so can the names that the adapter uses itself.
+///
+/// Test case: TC-263
+/// Verifies: F-08
+#[test]
+fn a_pipeline_with_late_pads_and_common_names_shows_video() {
+    for description in [
+        "decodebin ! videoconvert ! fakesink name=mine",
+        "avdec_h264 name=parser ! videoconvert name=source ! fakesink name=mine",
+    ] {
+        let mut display = GstDisplay::with_pipeline(description, 800, 480).expect(description);
+        let sink = display.pipeline().by_name("mine").expect("sink");
+        let pad = sink.static_pad("sink").expect("pad");
+        display.push(STREAM, Some(1)).expect("push");
+        wait_until(|| pad.current_caps().is_some());
+        assert_eq!(display.check(), Ok(()), "{description}");
+    }
+}
+
+/// A description that cannot be joined to the video is named in the error.
+///
+/// Test case: TC-264
+/// Verifies: F-08, Q-01
+#[test]
+fn a_link_failure_names_the_pipeline() {
+    let description = "audioconvert ! fakesink";
+    let refused = GstDisplay::with_pipeline(description, 800, 480).map(drop);
+    assert!(
+        matches!(&refused, Err(VideoError::Closed(reason)) if reason.contains(description)),
+        "{refused:?}"
+    );
+}

@@ -23,12 +23,13 @@ use aa_adapter_usb::{
     AccessoryIdentity, AoaError, Bus, NusbBus, UsbId, is_accessory, open_accessory,
 };
 
-use session::{Link, Settings, USB_TIMEOUT, run_command};
+use session::{Link, Pipelines, Settings, USB_TIMEOUT, run_command};
 
 /// Shown when the command line is not understood.
 const USAGE: &str = "usage: aa-example probe --device vvvv:pppp
        aa-example run --cert <file> --key <file> (--device vvvv:pppp | --tcp ip:port)
-                  [--sink <element>]";
+                  [--sink <element> | --video <pipeline>]
+                  [--audio-out <pipeline>] [--audio-in <pipeline>]";
 /// Exit status for a wrong command line, as is common for Unix tools.
 const EXIT_USAGE: u8 = 2;
 
@@ -97,11 +98,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
             target,
             rest @ ..,
         ] if command == "run" && cert == "--cert" && key == "--key" => {
-            let sink = match rest {
-                [] => None,
-                [option, sink] if option == "--sink" => Some(sink.clone()),
-                _ => return Err(usage()),
-            };
+            let pipelines = parse_pipelines(rest).ok_or_else(usage)?;
             let link = match link.as_str() {
                 "--device" => Link::Usb(id(target)?),
                 "--tcp" => Link::Tcp(target.parse().map_err(|_| usage())?),
@@ -111,11 +108,35 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
                 certificate: certificate.into(),
                 key: key_file.into(),
                 link,
-                sink,
+                pipelines,
             }))
         }
         _ => Err(usage()),
     }
+}
+
+/// Returns the pipelines that the options at the end of `run` name, or `None`
+/// if an option is unknown, repeated or has no value, or if both `--sink` and
+/// `--video` are given.
+fn parse_pipelines(options: &[String]) -> Option<Pipelines> {
+    let mut pipelines = Pipelines::default();
+    for option in options.chunks(2) {
+        let [name, value] = option else {
+            return None;
+        };
+        let slot = match name.as_str() {
+            "--sink" => &mut pipelines.sink,
+            "--video" => &mut pipelines.video,
+            "--audio-out" => &mut pipelines.audio_out,
+            "--audio-in" => &mut pipelines.audio_in,
+            _ => return None,
+        };
+        if slot.replace(value.clone()).is_some() {
+            return None;
+        }
+    }
+    let two_windows = pipelines.sink.is_some() && pipelines.video.is_some();
+    (!two_windows).then_some(pipelines)
 }
 
 /// Opens `phone` as an accessory, closes it again and returns the ID it has in
@@ -166,7 +187,7 @@ mod tests {
                 certificate: "c.pem".into(),
                 key: "k.pem".into(),
                 link,
-                sink: None,
+                pipelines: Pipelines::default(),
             }))
         };
         assert_eq!(
@@ -179,7 +200,7 @@ mod tests {
         );
         let named = parse("run --cert c.pem --key k.pem --device 1234:abcd --sink ximagesink");
         assert!(
-            matches!(&named, Ok(Request::Run(settings)) if settings.sink.as_deref() == Some("ximagesink")),
+            matches!(&named, Ok(Request::Run(settings)) if settings.pipelines.sink.as_deref() == Some("ximagesink")),
             "{named:?}"
         );
         for bad in [
@@ -197,6 +218,50 @@ mod tests {
             "run --key k.pem --cert c.pem --tcp 127.0.0.1:5277",
         ] {
             assert!(parse(bad).unwrap_err().contains(USAGE), "{bad:?}");
+        }
+    }
+
+    /// Each pipeline option takes its description, in any order, once, and
+    /// `--video` excludes `--sink`.
+    ///
+    /// Test case: TC-260
+    /// Verifies: F-08, F-11, F-12
+    #[test]
+    fn pipelines_are_taken_from_the_command_line() {
+        let line = "run --cert c.pem --key k.pem --tcp 127.0.0.1:5277";
+        let run = |options: &[&str]| {
+            let args: Vec<String> = line
+                .split(' ')
+                .chain(options.iter().copied())
+                .map(str::to_owned)
+                .collect();
+            parse_args(&args)
+        };
+        let all = run(&[
+            "--audio-in",
+            "a ! b",
+            "--video",
+            "c ! d",
+            "--audio-out",
+            "e",
+        ]);
+        let expected = Pipelines {
+            sink: None,
+            video: Some("c ! d".to_owned()),
+            audio_out: Some("e".to_owned()),
+            audio_in: Some("a ! b".to_owned()),
+        };
+        assert!(
+            matches!(&all, Ok(Request::Run(settings)) if settings.pipelines == expected),
+            "{all:?}"
+        );
+        for bad in [
+            &["--video"][..],
+            &["--video", "a", "--video", "b"],
+            &["--video", "a", "--sink", "b"],
+            &["--speaker", "a"],
+        ] {
+            assert!(run(bad).unwrap_err().contains(USAGE), "{bad:?}");
         }
     }
 }
