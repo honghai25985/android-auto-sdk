@@ -106,7 +106,7 @@ The command prints errors to standard error. The exit status is 1 for a USB erro
 
 ## Troubleshooting
 
-- **Permission is denied only after about 10 seconds.** The phone switched, but the computer has no access to it in accessory mode. Check that the udev rule has a line for `18d1` as well as one for the vendor ID of the phone.
+- **Permission is denied only after about 10 seconds.** The phone switched, or was already in accessory mode, but the computer has no access to it in accessory mode. Check that the udev rule has a line for `18d1` as well as one for the vendor ID of the phone.
 - **The phone is not found, although it worked before.** The product ID changes with the USB mode. Run `lsusb` directly before the command and use the ID that it shows.
 - **The command succeeds, but it is not clear that the phone switched.** Disconnect the phone, connect it again and check with `lsusb` that it shows its own ID. Then repeat the command.
 - **`lsusb` does not show the accessory ID after a success.** Run `lsusb` immediately after the command. See item 5 in [Need to Confirm](#need-to-confirm).
@@ -122,5 +122,6 @@ The command prints errors to standard error. The exit status is 1 for a USB erro
 ## Related documents
 
 - [Architecture: AOA setup](architecture.md#ds-04-aoa-setup)
+- [Running the example application](running.md)
 - [Verification](verification.md)
 - [AOA protocol](https://source.android.com/docs/core/interaction/accessories/aoa)

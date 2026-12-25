@@ -94,6 +94,8 @@ The Q-01 status covers the buffered input length, the frame header, the order an
 
 The F-03 status covers framing, fragmentation and reassembly against hand-written bytes. It also covers opening a channel and messages in both directions against a stand-in for TLS. It does not cover closing a channel or a real phone. The Q-02 status covers the input and reassembly buffers and the engine queues.
 
+The `run` command of `aa-example` holds a session with the fake phone over TCP and stops on a line of input.
+
 The F-04 and F-05 status covers the order of the session start against hand-written bytes and a stand-in for TLS. F-05 also covers the `aa-tls` handshake, decryption and encryption against an in-memory `rustls` server. A whole session, from the version request to the goodbye, also runs end to end between the core and `aa-fake-phone`, which shows that both sides of this project agree. The fake phone also serves over TCP, and there the runner starts a new session with real TLS after a disconnect, a broken frame, silence and a goodbye. I-05 covers only that fake phone, not session replay. None of this covers a real phone.
 
 The F-06 status covers that the discovery response lists only registered services. It does not cover a real service. The F-07 status covers the setup timeout, ping and goodbye against passed-in times. The runner of `aa-runtime` covers disconnection, recovery and reconnection against a scripted link and, over TCP, against the fake phone. None of this covers USB or a real phone.

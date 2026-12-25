@@ -28,7 +28,14 @@ dependencies = [
 name = "aa-example"
 version = "0.2.0"
 dependencies = [
+ "aa-adapter-tcp",
  "aa-adapter-usb",
+ "aa-core",
+ "aa-fake-phone",
+ "aa-platform",
+ "aa-runtime",
+ "aa-tls",
+ "rcgen",
 ]
 
 [[package]]

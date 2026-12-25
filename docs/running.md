@@ -1,0 +1,145 @@
+# Running the example application
+
+This guide explains how to hold an Android Auto projection session with the example application, against the fake phone or a real phone, and how to read what it prints. The application takes the role of the head unit: the car device that shows what the phone projects. The fake phone is a test program that acts as the phone. The guide is for developers and testers.
+
+The phone and the application connect over USB (Universal Serial Bus) or TCP (Transmission Control Protocol). They secure the link with TLS (Transport Layer Security), using certificates and keys in PEM (Privacy-Enhanced Mail) text format.
+
+The session has no video, audio or touch yet: it authenticates the head unit, answers service discovery with no service, and stays alive.
+
+## Table of Contents
+
+- [Prerequisites](#prerequisites)
+- [Assumptions](#assumptions)
+- [Run against the fake phone](#run-against-the-fake-phone)
+- [Run with a phone](#run-with-a-phone)
+- [What the application prints](#what-the-application-prints)
+- [Errors](#errors)
+- [Troubleshooting](#troubleshooting)
+- [Need to Confirm](#need-to-confirm)
+- [Related documents](#related-documents)
+
+## Prerequisites
+
+- A host or development container that builds the repository, from the [setup guide](../setup/README.md).
+- For the fake phone: the `openssl` command, to make a throwaway certificate.
+- For a real phone: a head unit certificate and private key in PEM format that you are allowed to use. The project provides none and no tool to obtain one.
+- For a real phone over USB: access to the phone, as in [USB setup](usb-setup.md).
+
+## Assumptions
+
+- The computer runs Linux.
+- The fake phone procedure was run with OpenSSL 3.0.13 on Linux Mint 22.3.
+- The application has not held a session with a real phone ([TC-901](verification.md#manual-test-cases) is `not run`).
+
+## Run against the fake phone
+
+This shows a whole session without a phone. It does not show that a real phone behaves the same way.
+
+1. In the repository root, make a throwaway certificate and key outside the repository:
+
+   ```bash
+   mkdir -p /tmp/aa-try
+   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=test head unit" -keyout /tmp/aa-try/key.pem -out /tmp/aa-try/cert.pem
+   ```
+
+2. Start the fake phone. It accepts only this certificate:
+
+   ```bash
+   cargo run -p aa-fake-phone -- --accept /tmp/aa-try/cert.pem --listen 127.0.0.1:5277
+   ```
+
+   It prints `listening on 127.0.0.1:5277` and serves one connection after another until you stop it with Ctrl-C.
+
+3. In a second terminal, run the application:
+
+   ```bash
+   cargo run -p aa-example -- run --cert /tmp/aa-try/cert.pem --key /tmp/aa-try/key.pem --tcp 127.0.0.1:5277
+   ```
+
+4. Check that it prints:
+
+   ```text
+   press Enter to stop
+   VersionAgreed { major: 6, minor: 1 }
+   Authenticated
+   ServicesAdvertised
+   ```
+
+5. Press Enter. It prints `Closed(LocalShutdown)` and ends with exit status 0.
+6. Remove the files: `rm -r /tmp/aa-try`.
+
+To see how the application recovers, add `--script` to the command of step 2:
+
+| Script | What the phone does | What the application does |
+|---|---|---|
+| `normal` | Behaves as expected (default) | Keeps the session |
+| `goodbye` | Says goodbye once it knows the services | Connects again |
+| `disconnect` | Closes the connection | Connects again |
+| `bad-frame` | Sends a frame that breaks the protocol | Ends the session and connects again |
+| `silent` | Stops answering | Ends the session after 5 seconds and connects again |
+| `incompatible-version` | Refuses the protocol version | Ends with exit status 1 |
+
+## Run with a phone
+
+> [!WARNING]
+> Over USB, the command sends vendor-specific requests to the device that you name, and resets the phone that is in accessory mode after a failed session. Check the ID first, and connect one phone only.
+
+1. [Find the USB ID](usb-setup.md#find-the-usb-id-of-the-phone) and [allow access](usb-setup.md#allow-access-to-the-phone).
+2. Run the application with your files and the ID:
+
+   ```bash
+   cargo run -p aa-example -- run --cert <certificate file> --key <key file> --device vvvv:pppp
+   ```
+
+3. Keep the phone unlocked. A working session prints the lines of step 4 of [Run against the fake phone](#run-against-the-fake-phone).
+
+To connect to the developer head unit server of a phone instead, use `--tcp` with the address that reaches it.
+
+The application does not check the certificate of the phone. See [Architecture: Credentials](architecture.md#ds-07-credentials).
+
+## What the application prints
+
+Events go to standard output, failures to standard error. No key, message content or phone name is printed.
+
+| Line | Meaning |
+|---|---|
+| `VersionAgreed`, `Authenticated`, `ServicesAdvertised` | The session started |
+| `Closed(...)` | The session ended, with the reason |
+| `link lost: ...` | The connection failed |
+| `cannot connect: ...` | No connection; the reason follows |
+| `connecting again in ...` | The pause before the next attempt. It grows from 0.5 to 5 seconds until a session starts |
+
+The application ends when you press Enter, and says goodbye to the phone first. While it is connecting over USB, it ends only after that attempt, which can take more than 10 seconds. If its standard input is closed, only killing the process ends it.
+
+## Errors
+
+The exit status is 0 after Enter, 1 for a failure and 2 for a wrong command line.
+
+| Message | Meaning | Action |
+|---|---|---|
+| `cannot read <file>: ...` | A certificate or key file cannot be read. Nothing was connected. | Check the path and the access rights. |
+| A message about the certificate or private key | A file holds no usable PEM data. | Check the format of both files. |
+| `the phone rejects the protocol version (...)` | The phone does not accept version 6.1. | Report the phone model and the version. |
+| `TLS failed before the phone accepted: ...` | TLS failed twice in a row and no session had started. The phone may refuse the certificate. | Check that the certificate and key belong together and are accepted by phones. |
+
+The application gives up after the last two messages, because connecting again would not help.
+
+## Troubleshooting
+
+- **It repeats `cannot connect: no USB device found`.** The ID changes with the USB mode of the phone. [Find it](usb-setup.md#find-the-usb-id-of-the-phone) again.
+- **It repeats `cannot connect: ... Connection refused`.** Nothing listens on the address. Start the fake phone or the head unit server first.
+- **It repeats `Closed(Timeout)`.** The phone stopped answering or did not start the session in time. Unlock the phone, then reconnect the cable.
+
+## Need to Confirm
+
+1. Whether a real phone holds a session with this application. Run [Run with a phone](#run-with-a-phone) with a phone and your certificate.
+2. Whether resetting the phone over USB clears a failed session. No reset was tried with a phone. Cause a failure and check that a new session starts. If the phone cannot be opened after the reset, the application resets it again on each attempt; unplug the phone then.
+3. Whether a session starts again after unplugging and reconnecting the cable ([TC-901](verification.md#manual-test-cases)).
+4. Whether the `--tcp` procedure works with the developer head unit server of a phone. It was not tried.
+5. Whether the phone must be unlocked for a session, and whether unlocking it and reconnecting the cable ends a repeating `Closed(Timeout)`. Both are suggestions that no run with a phone supports. Try them with a phone.
+
+## Related documents
+
+- [USB setup](usb-setup.md)
+- [Architecture](architecture.md)
+- [Verification](verification.md)

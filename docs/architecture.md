@@ -31,7 +31,7 @@ No official receiver specification or Google-issued credentials are available.
 
 The SDK must be a head-unit-side library for Android Auto projection. It is a hobby project, not a certified product and not an in-vehicle infotainment (IVI) application. An integrator must be able to supply platform adapters and get a projection session without changing the core. For success, a phone must be able to project to the example application on Ubuntu x86_64 and on a Raspberry Pi 4B with no core source change between them.
 
-Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-fake-phone` crate, which acts as the phone for a whole session in tests ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which so far only has a `probe` command that switches a phone to accessory mode, and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
+Only the `aa-core` crate, which so far decodes, encodes and reassembles protocol frames ([DS-08](#ds-08-framing-and-reassembly)) and runs the session start up to service discovery, the channels, ping and goodbye ([DS-09](#ds-09-session)) through a Transport Layer Security (TLS) interface that the `aa-tls` crate implements, the `aa-runtime` crate, which runs one session after another ([DS-09](#ds-09-session)), the `aa-fake-phone` crate, a library and program that acts as the phone ([DS-03](#ds-03-transport)), the `aa-platform` transport interface and its `aa-adapter-tcp` TCP adapter ([DS-03](#ds-03-transport)), the `aa-adapter-usb` crate, which finds a phone, sends the AOA setup requests ([DS-04](#ds-04-aoa-setup)) and offers the same transport interface over USB bulk, the `aa-example` application, which has a `probe` command that switches a phone to accessory mode and a `run` command that holds sessions ([Running the example application](running.md)), and the `xtask` developer tool ([DS-06](#ds-06-traceability)) exist. With one phone, the USB code has switched it to accessory mode and opened it ([TC-900](verification.md#manual-test-cases)); no bulk data has been moved. All other parts below are design requirements.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
@@ -132,6 +132,8 @@ sequenceDiagram
     P-->>A: Reconnects in accessory mode
     A->>R: Connected transport
 ```
+
+After a failed session, the USB adapter must reset the phone that is in accessory mode before it connects again, because requests of the accessory protocol have no effect on it. Opening the accessory must be tried again until it succeeds or the time limit passes.
 
 ## DS-05 Quality gates and documentation
 
@@ -245,6 +247,8 @@ Either side ends a session by saying goodbye on channel 0.
 | Goodbye request | Either | 15 | Reason; 1 is a selection of the user |
 | Goodbye response | The other side | 16 | Empty |
 
+- The runner must connect again after a session ends, with a pause that grows to at most 5 seconds. It must give up on an incompatible version, and on TLS failing twice in a row while no phone has accepted the head unit.
+- After a failed session, the runner must have the link reset and must discard input that is left over.
 - A message that the current step does not expect must end the session.
 - The caller must pass at most 16 KiB of received bytes per call and then take the events. The default event limit of 1024 is above what one such call can produce.
 - Decrypted data before authentication complete must end the session.
