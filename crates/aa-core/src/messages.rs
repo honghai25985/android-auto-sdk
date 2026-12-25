@@ -1,4 +1,4 @@
-//! The protobuf bodies of the control messages.
+//! The protobuf bodies of the control and video messages.
 //!
 //! Responsibilities: the fields of each body that the session reads or writes.
 //!
@@ -11,7 +11,8 @@
 //!
 //! Protocol sources, unverified with a real phone: LIVI at `85a9bd2`
 //! (`native/crates/livi-aa-proto/proto/control.proto` and
-//! `service_discovery.proto`) and aasdk at `046b3b3`. Based on LIVI by Lasse
+//! `service_discovery.proto`, `media.proto` and `video.proto`), openauto's
+//! `VideoService.cpp` and aasdk at `046b3b3`. Based on LIVI by Lasse
 //! Heitgres (<https://github.com/f-io/LIVI>).
 
 /// Answer to the phone's service discovery request.
@@ -52,12 +53,104 @@ pub(crate) struct ServiceDiscoveryResponse {
     pub(crate) display_name: Option<String>,
 }
 
-/// One advertised service. Its descriptor fields arrive with the services.
+/// One advertised service, with the descriptor of its kind.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct ServiceEntry {
     /// Service ID, also the channel it is opened on.
     #[prost(int32, required, tag = "1")]
     pub(crate) id: i32,
+    /// Set for a video output.
+    #[prost(message, optional, tag = "3")]
+    pub(crate) media_sink: Option<MediaSink>,
+}
+
+/// Descriptor of a video output.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MediaSink {
+    /// Codec of the stream.
+    #[prost(int32, optional, tag = "1")]
+    pub(crate) codec: Option<i32>,
+    /// The videos the head unit can show.
+    #[prost(message, repeated, tag = "4")]
+    pub(crate) video: Vec<VideoEntry>,
+}
+
+/// One video the head unit can show.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct VideoEntry {
+    /// 1 for 800x480, 2 for 1280x720, 3 for 1920x1080.
+    #[prost(int32, optional, tag = "1")]
+    pub(crate) resolution: Option<i32>,
+    /// 1 for 60, 2 for 30 frames per second.
+    #[prost(int32, optional, tag = "2")]
+    pub(crate) frame_rate: Option<i32>,
+    /// Pixel density, in dots per inch.
+    #[prost(uint32, optional, tag = "5")]
+    pub(crate) density_dpi: Option<u32>,
+    /// Codec of the stream.
+    #[prost(int32, optional, tag = "10")]
+    pub(crate) codec: Option<i32>,
+}
+
+/// The phone asks to set up a media channel.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MediaSetup {
+    /// Codec it wants to send.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) codec: i32,
+}
+
+/// Answer to a media setup.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MediaConfig {
+    /// 2 for ready.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) status: i32,
+    /// Messages the phone may send before an acknowledgement.
+    #[prost(uint32, optional, tag = "2")]
+    pub(crate) max_unacked: Option<u32>,
+    /// Which of the advertised videos may be sent.
+    #[prost(uint32, repeated, packed = "false", tag = "3")]
+    pub(crate) indices: Vec<u32>,
+}
+
+/// The phone starts a media stream.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MediaStart {
+    /// Number that acknowledgements name.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) session_id: i32,
+}
+
+/// Answer to media messages, for a phone that waits for it.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MediaAck {
+    /// Session of the stream.
+    #[prost(int32, required, tag = "1")]
+    pub(crate) session_id: i32,
+    /// Number of messages acknowledged.
+    #[prost(uint32, optional, tag = "2")]
+    pub(crate) count: Option<u32>,
+}
+
+/// The phone asks who shows its screen.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct VideoFocusRequest {
+    /// 1 projected, 2 and 3 the head unit's own screen, 4 projected without
+    /// input focus.
+    #[prost(int32, optional, tag = "2")]
+    pub(crate) mode: Option<i32>,
+}
+
+/// Tells the phone who shows its screen.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct VideoFocusNotification {
+    /// 1 for projected.
+    #[prost(int32, optional, tag = "1")]
+    pub(crate) mode: Option<i32>,
+    /// Whether the phone did not ask.
+    #[prost(bool, optional, tag = "2")]
+    pub(crate) unsolicited: Option<bool>,
 }
 
 /// The phone asks to open a channel.
