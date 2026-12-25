@@ -37,9 +37,6 @@ const MICROPHONE_RESPONSE: u16 = 0x8006;
 const NAVIGATION_FOCUS_NOTIFICATION: u16 = 14;
 /// Answer to an audio focus request, on the control channel.
 const AUDIO_FOCUS_NOTIFICATION: u16 = 19;
-/// The channel of the control messages.
-const CONTROL: u8 = 0;
-
 /// Codec value of uncompressed audio (PCM).
 const CODEC_PCM: i32 = 1;
 /// Stream type of spoken guidance.
@@ -138,6 +135,7 @@ impl Engine {
             STOP => {
                 self.services.streams.remove(&channel);
             }
+            // shortcut(#40): the audio is dropped until playback exists.
             DATA | CODEC_CONFIG => {
                 let Some(&session_id) = self.services.streams.get(&channel) else {
                     self.ignore(channel, id, body.len());
@@ -172,6 +170,7 @@ impl Engine {
     ) -> Result<(), CloseReason> {
         match id {
             SETUP => self.accept_audio(channel, body),
+            // shortcut(#39): success is answered, but nothing is recorded.
             MICROPHONE_REQUEST => {
                 let _: MicrophoneRequest = decode(id, body)?;
                 let response = MicrophoneResponse {
@@ -221,11 +220,7 @@ impl Engine {
             _ => FOCUS_LOSS,
         };
         let notification = AudioFocusNotification { focus_state: state };
-        self.send_service(
-            CONTROL,
-            AUDIO_FOCUS_NOTIFICATION,
-            &notification.encode_to_vec(),
-        )
+        self.send_encrypted(AUDIO_FOCUS_NOTIFICATION, &notification.encode_to_vec())
     }
 
     /// Gives the navigation focus to the phone.
@@ -239,10 +234,6 @@ impl Engine {
         let focus = NavigationFocus {
             focus_type: Some(NAVIGATION_PROJECTED),
         };
-        self.send_service(
-            CONTROL,
-            NAVIGATION_FOCUS_NOTIFICATION,
-            &focus.encode_to_vec(),
-        )
+        self.send_encrypted(NAVIGATION_FOCUS_NOTIFICATION, &focus.encode_to_vec())
     }
 }
