@@ -6,7 +6,6 @@ The design of the Android Auto receiver SDK, for developers and integrators. Eac
 
 - [Prerequisites](#prerequisites)
 - [Assumptions](#assumptions)
-- [What belongs here](#what-belongs-here)
 - [Overview](#overview)
 - [DS-01 Crates and dependency rule](#ds-01-crates-and-dependency-rule)
 - [DS-02 No-I/O core](#ds-02-no-io-core)
@@ -27,20 +26,6 @@ Read the [requirements](requirements.md) for the meaning of the IDs.
 ## Assumptions
 
 No official receiver specification or Google-issued credentials are available.
-
-## What belongs here
-
-This document says what the SDK must do and how it is divided. [Design](design.md) says how the current code does it. [Process](process.md) holds the quality gates and traceability, with its own requirements, design (`PS-nn`) and evidence.
-
-| Content | Architecture (this document) | [Design](design.md) |
-|---|---|---|
-| Question it answers | What must be true? | How does the code do it? |
-| Structure | Crates and their dependencies | Source files and types |
-| Interfaces | That a platform is connected through them | Which to implement, their methods and the samples |
-| Behavior | Approaches, protocol between phone and head unit, security rules | Limits, language and library rules, calls between types |
-| Diagrams | Context, crates, states, protocol sequences | Class, call sequence and activity diagrams |
-| Requirement coverage | `DS-nn` sections | None |
-| Changes when | A rule, boundary or protocol fact changes | The code is restructured |
 
 ## Overview
 
@@ -212,88 +197,36 @@ A phone may reject a certificate at any time, for example after an update. The p
 
 Covers: F-03, Q-01, Q-02
 
-The link carries frames. A channel is a numbered stream of messages that shares the link with other channels. Numbers are big-endian.
+The session shares one link between several channels. A channel is a numbered stream of messages. Each message travels in one or more frames.
 
-| Field | Bytes | Meaning |
-|---|---|---|
-| Channel | 1 | Stream the frame belongs to |
-| Flags | 1 | `0x01` first frame, `0x02` last frame, `0x04` control-type message on a service channel, `0x08` encrypted |
-| Payload length | 2 | Bytes of payload |
-| Total length | 4 | Only on a first frame that is not also the last one |
-| Payload | as stated | Message bytes; a message starts with a 2-byte message ID |
+```mermaid
+flowchart LR
+    Channels["Messages of the channels"] <--> Frames["Frames, encrypted after authentication"] <--> Link["USB or TCP link"]
+```
 
-- A frame with an unknown flag, or one that can never fit in the input buffer, must end the session.
-- A sent message must be split into pieces of at most 16 KiB before encryption. An encrypted payload may be longer, up to what the length field can state.
-- Buffered input, one message and all unfinished messages together must be bounded.
-- The total length is only a hint. One over the message limit must be rejected.
-- A continuation without a first frame, and a first frame while the channel has an unfinished message, must be rejected.
-- Frames of different channels may interleave. Frames of one message must keep the same control and encrypted flags.
+- Every frame from the phone must be checked before use. A bad frame must end the session.
+- Memory for frames and messages must be bounded.
 
-Source: [aasdk](https://github.com/f1xpl/aasdk) at `046b3b3`, and the sources in the code comments. See [Need to Confirm](#need-to-confirm), item 6.
+[Frame protocol](design.md#frame-protocol) has the layout and the rules.
 
 ## DS-09 Session
 
 Covers: F-03, F-04, F-05, F-06, F-07, F-18, Q-02, Q-04
 
-The session starts on channel 0, in this order. On each arrow, a number in brackets is the step, and the number in parentheses after the name is the message ID; the other sequence diagrams use the same form. The head unit is the TLS client.
+The head unit is the TLS client. A session passes through these phases, in this order.
 
 ```mermaid
-sequenceDiagram
-    participant H as Head unit
-    participant P as Phone
-    H->>P: [1] version request (1), 6.1
-    P->>H: [2] version response (2), status 0xffff is incompatible, ping times
-    H->>P: [3] TLS 1.2 handshake (3)
-    P->>H: [4] TLS 1.2 handshake (3)
-    H->>P: [5] authentication complete (4), status 0
-    Note over H,P: encrypted from here
-    P->>H: [6] service discovery request (5)
-    H->>P: [7] service discovery response (6), identity and services
-    loop one channel per service
-        P->>H: [8] channel open request (7), priority and service ID
-        H->>P: [9] channel open response (8), status 0
-    end
-    loop while running
-        H->>P: [10] ping request (11), time in nanoseconds, either side
-        P->>H: [11] ping response (12), same time
-    end
-    H->>P: [12] goodbye request (15), reason, either side, 1 is a user selection
-    P->>H: [13] goodbye response (16)
+flowchart LR
+    Version[Version] --> Auth[TLS authentication] --> Discovery[Service discovery] --> Running[Channels and media] --> End[Goodbye]
 ```
 
-The engine has these states. Any error ends the session.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Version
-    Version --> Handshake: version accepted
-    Handshake --> Discovery: authenticated
-    Discovery --> Running: discovery answered
-    Discovery --> Closing: caller shuts down
-    Running --> Closing: caller shuts down
-    Closing --> Closed: answer, or 1 s
-    Running --> Closed: goodbye, silence or error
-    Version --> Closed: error or shutdown
-    Handshake --> Closed: error or shutdown
-    Discovery --> Closed: error
-```
-
-Message rules:
-
+- A message out of place, or any other error, must end the session. Some unexpected messages, such as unknown control messages or media outside a stream, are only reported. The runner then starts a new session, unless the failure would repeat or the caller stops it.
+- Every wait for the phone must have a time limit.
+- Buffers and queues must be bounded. Passing a limit ends the session.
 - The discovery request must not be read: it names the phone, which is personal data.
-- A message that the current step does not expect must end the session. So must a second discovery request, decrypted data before authentication, and an encrypted or plaintext frame at the wrong time.
-- The service list must hold only the services that the caller registered, each once, never channel 0. The service ID is the channel number, and channel frames carry the control flag.
-- A channel must open only for a registered service, on its own number, once. Another open request, or a message on a channel that is not open, must end the session.
-- Messages of a service that the caller runs must reach the caller with their body. The core runs the others ([DS-10](#ds-10-services)).
+- The reason for the end must be reported without received data.
 
-Time rules:
-
-- The head unit must ping every 1.5 s. A session without any message for 5 s must end.
-- The phone may ask for other ping times in its version response. A time outside 100 ms to 60 s, or unreadable, keeps the default. The timeout is at least two intervals.
-- A session without a discovery request after 30 s must end.
-- A goodbye of the phone must be answered and ends the session. A shutdown by the caller must say goodbye and end on the answer or after 1 s, or at once before authentication. After its own goodbye the head unit ignores other messages.
-
-Source: aasdk at `046b3b3`, and the sources in the code comments. See [Need to Confirm](#need-to-confirm), item 2.
+[Session protocol](design.md#session-protocol) has the messages, states and time limits.
 
 ## DS-10 Services
 
@@ -310,102 +243,11 @@ flowchart LR
     Core --- Mic["Microphone"]
 ```
 
-The head unit must offer the audio outputs and the microphone, because openauto always offers them.
+- The core must offer only the services that the caller registered.
+- Media must stay encoded in the core. Decoding and playing belong to the adapters.
+- Nothing may be recorded unless the phone has the microphone open.
 
-### Video
-
-H.264 baseline, in one size and frame rate that the caller chooses. Both margins are sent as 0, which openauto's message definition requires.
-
-```mermaid
-sequenceDiagram
-    participant P as Phone
-    participant H as Head unit
-    P->>H: [1] setup (0x8000), codec
-    H->>P: [2] configuration (0x8003), ready, 1 unacknowledged
-    H->>P: [3] video focus (0x8008), projected
-    P->>H: [4] start (0x8001), session ID and configuration index
-    P->>H: [5] codec configuration (0x0001)
-    loop each picture
-        P->>H: [6] data (0x0000), 8-byte timestamp in microseconds and video
-        H->>P: [7] acknowledgement (0x8004), session ID, count 1, below 6
-    end
-    P->>H: [8] video focus request (0x8007), mode
-    H->>P: [9] video focus (0x8008), projected
-    P->>H: [10] stop (0x8002)
-```
-
-- A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
-- A phone below protocol major 6 must get one acknowledgement (session ID, count 1) for each media message.
-- A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes 2 and 3 ask for the screen of the head unit; mode 4 is projected without input focus.
-- The video focus is also sent unprompted after a setup, as openauto does. This is unverified.
-
-### Touch and sensors
-
-```mermaid
-sequenceDiagram
-    participant P as Phone
-    participant H as Head unit
-    P->>H: [1] key binding request (0x8002)
-    H->>P: [2] key binding response (0x8003), status 0
-    H->>P: [3] input report (0x8001), time and touch
-    P->>H: [4] sensor request (0x8001), type
-    H->>P: [5] sensor response (0x8002), status 0
-    H->>P: [6] sensor value (0x8003), also on each change
-```
-
-- Sensor type 10 is night mode, 13 is driving status (0 unrestricted, 31 fully restricted).
-- A sensor request must be answered with the response and then the current value. Night mode and driving status must be sent again when the caller changes them.
-- A request for a sensor that is not offered must not be answered.
-- F-10 asks for these sensors if the protocol needs them. openauto offers them, so this project treats them as required. No phone has confirmed it.
-
-### Audio and focus
-
-| Service | PCM format, 16 bits | Stream type |
-|---|---|---|
-| Media output | 48000 Hz, stereo | 3 |
-| Speech output | 16000 Hz, mono | 1 |
-| System output | 16000 Hz, mono | 2 |
-| Microphone | 16000 Hz, mono | None |
-
-An audio or microphone setup must be answered as a video setup, without video focus. The codec must be PCM. A phone below protocol major 5 must get one acknowledgement for each audio message.
-
-```mermaid
-sequenceDiagram
-    participant P as Phone
-    participant H as Head unit
-    P->>H: [1] navigation focus request (0x000D), control channel
-    H->>P: [2] navigation focus (0x000E), 2 the phone
-    P->>H: [3] audio focus request (0x0012), control channel
-    H->>P: [4] audio focus (0x0013)
-    P->>H: [5] start (0x8001)
-    loop while it plays
-        P->>H: [6] data (0x0000), timestamp in microseconds and sound
-        H->>P: [7] acknowledgement (0x8004), protocol below 5
-    end
-    P->>H: [8] stop (0x8002)
-```
-
-Audio focus requests are 1 gain, 2 and 3 gain for a while (3 over lowered sound) and 4 release. The answers are 1 held, 2 held for a while and 3 not held.
-
-```mermaid
-sequenceDiagram
-    participant P as Phone
-    participant H as Head unit
-    P->>H: [1] microphone request (0x8005), open
-    H->>P: [2] microphone response (0x8006), status 0, session 1
-    H->>P: [3] start (0x8001), session 1, configuration 0
-    loop while open
-        H->>P: [4] data (0x0000), 8-byte timestamp in microseconds and sound
-        P->>H: [5] acknowledgement (0x8004), ignored
-    end
-    P->>H: [6] close (0x8005), or stop (0x8002)
-```
-
-- The microphone response and the start must be sent when the phone opens the microphone, and the caller must be told. The caller must be told when the phone closes it.
-- Recorded sound must be refused while it is closed.
-- Nothing may be recorded unless the phone has the microphone open. A session that ends must stop the recording.
-
-Sources: the code comments; openauto at `aa90412` (`ServiceFactory.cpp`, `AudioService.cpp`, `AudioInputService.cpp`, `AndroidAutoEntity.cpp`, `VideoService.cpp`, `SensorService.cpp`, `InputService.cpp`); aasdk at `046b3b3` for the value 31. The microphone response that is used differs from openauto's. See [Need to Confirm](#need-to-confirm), items 9 and 10.
+[Service protocol](design.md#service-protocol) has the messages and rules of each service.
 
 ## DS-11 Video window
 
@@ -419,33 +261,30 @@ Covers: F-08, F-09, F-11, F-12, Q-01, Q-02
 | `gst-launch-1.0` as a subprocess | No dependency, but input events do not come back. |
 | Own window and decoder | Much more code and more dependencies. |
 
-Errors have two outcomes:
-
-- An error of the sink, such as a closed window, must end the program.
-- Another error of the video, or a backlog of video, must end only the session, so that the next one starts a new stream.
-- Sessions that keep failing this way must end the program, with the reason.
-
+- An error of the video must never be ignored: it must end the session or the program.
 - The video decoder and sink, the audio sink and the microphone source must be replaceable.
 - A replaceable part may run any element of the multimedia framework, so its description must come from whoever runs the program, never from the phone.
+
+[GStreamer adapter](design.md#gstreamer-adapter) has the pipelines and limits, and [Example application](design.md#example-application) the error handling.
 
 ## Need to Confirm
 
 1. Whether a current Android Auto release accepts the test credentials of the developer. Without this, no real session is possible. Check with a real phone, and again after phone updates.
-2. The session of [DS-09](#ds-09-session) comes from other projects. One phone on protocol 6.2 has completed version negotiation, TLS, discovery and channel opening ([TC-905](verification.md#tc-905)). Ping and goodbye are not confirmed with a phone, and other releases are untried. A wrong step would stop or end sessions. Check with a real phone.
+2. The [session protocol](design.md#session-protocol) comes from other projects. One phone on protocol 6.2 has completed version negotiation, TLS, discovery and channel opening ([TC-905](verification.md#tc-905)). Ping and goodbye are not confirmed with a phone, and other releases are untried. A wrong step would stop or end sessions. Check with a real phone.
 3. Whether the developer head unit server on the phone accepts a TCP connection from the SDK. This affects testing without USB. Check with a real phone.
 4. Whether a phone needs a zero-length packet after a USB write that ends on a packet boundary. The USB adapter sends none. Without it, the phone could hold back data. Check with a real phone.
 5. Whether Linux has already selected USB configuration 1 when the phone returns in accessory mode. The USB adapter relies on this. It could claim the interface with one phone on Linux Mint 22.3. Check with other phones and hosts.
-6. The frame layout of [DS-08](#ds-08-framing-and-reassembly) comes from other projects. One phone's video was shown with it ([TC-905](verification.md#tc-905)). The sources disagree on whether the total length counts plain or encrypted bytes. A wrong layout would stop sessions. Check with a real phone.
-7. The ping times of [DS-09](#ds-09-session) come from other projects; their limits are choices of this project. A wrong rule would end healthy sessions. Check with a real phone.
+6. The [frame layout](design.md#frame-protocol) comes from other projects. One phone's video was shown with it ([TC-905](verification.md#tc-905)). The sources disagree on whether the total length counts plain or encrypted bytes. A wrong layout would stop sessions. Check with a real phone.
+7. The [ping times](design.md#session-protocol) come from other projects; their limits are choices of this project. A wrong rule would end healthy sessions. Check with a real phone.
 8. Which fields of the discovery response a current release needs, and whether it accepts an empty service list. One phone accepted seven services ([TC-905](verification.md#tc-905)). A missing field could stop the session. Check with other releases.
-9. Whether phones accept the focus answers and the microphone response of [DS-10](#ds-10-services). One phone accepted the microphone response ([TC-910](verification.md#tc-910)) and played on under the focus answers ([TC-908](verification.md#tc-908), [TC-909](verification.md#tc-909)). A wrong layout could stop the media. Check with other phones.
-10. The messages of [DS-10](#ds-10-services) come from other projects. One phone sent video ([TC-905](verification.md#tc-905)) and took touch ([TC-906](verification.md#tc-906)); sensor use is not recorded. It is open whether protocol 6 really sends video without acknowledgements, and whether a phone needs the audio services, the video margins or both: with neither it went silent ([record](verification.md#first-run-with-services)). A wrong message could stop media or input. Check with a real phone.
-11. Whether a phone sends exactly one picture in each video message, as [DS-11](#ds-11-video-window) assumes. If not, the picture would be damaged. Check with a real phone.
+9. Whether phones accept the focus answers and the microphone response of the [service protocol](design.md#service-protocol). One phone accepted the microphone response ([TC-910](verification.md#tc-910)) and played on under the focus answers ([TC-908](verification.md#tc-908), [TC-909](verification.md#tc-909)). It is also untried what a phone does with the video focus that is sent unprompted after a setup. A wrong layout could stop the media. Check with other phones.
+10. The [service messages](design.md#service-protocol) come from other projects. One phone sent video ([TC-905](verification.md#tc-905)) and took touch ([TC-906](verification.md#tc-906)); sensor use is not recorded, and no phone has confirmed that the protocol needs the sensors of F-10. It is open whether protocol 6 really sends video without acknowledgements, and whether a phone needs the audio services, the video margins or both: with neither it went silent ([record](verification.md#first-run-with-services)). A wrong message could stop media or input. Check with a real phone.
+11. Whether a phone sends exactly one picture in each video message, as the [GStreamer adapter](design.md#gstreamer-adapter) assumes. If not, the picture would be damaged. Check with a real phone.
 
 ## Related documents
 
 - [Process](process.md): quality gates and traceability.
-- [Design](design.md): modules, types and call sequences of the code.
+- [Design](design.md): modules, types, call sequences and the protocol.
 - [Requirements](requirements.md)
 - [Verification](verification.md)
 - [USB setup](usb-setup.md)

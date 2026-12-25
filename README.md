@@ -62,7 +62,7 @@ Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
 - [Setup guide](docs/setup.md): development image and host installation
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
-- [Design](docs/design.md): modules, types and call sequences of the code.
+- [Design](docs/design.md): modules, types, call sequences and the protocol.
 - [Process](docs/process.md): quality gates and traceability.
 - [Verification](docs/verification.md)
 - [Running the example application](docs/running.md): the `run` command and the fake phone

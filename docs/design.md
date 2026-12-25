@@ -1,6 +1,6 @@
 # Design
 
-How the current code implements the [architecture](architecture.md): source files, types and the calls between them. It is for developers who change the SDK or write an adapter. Protocol facts are not repeated here; see [What belongs here](architecture.md#what-belongs-here). **Must** marks a rule that a change must keep.
+How the current code implements the [architecture](architecture.md): source files, types and the calls between them. It is for developers who change the SDK or write an adapter. It also has the details of the protocol. **Must** marks a rule that a change must keep.
 
 ## Table of Contents
 
@@ -10,6 +10,9 @@ How the current code implements the [architecture](architecture.md): source file
 - [Modules](#modules)
 - [Platform interfaces](#platform-interfaces)
 - [Protocol core](#protocol-core)
+- [Frame protocol](#frame-protocol)
+- [Session protocol](#session-protocol)
+- [Service protocol](#service-protocol)
 - [Runner](#runner)
 - [Example application](#example-application)
 - [GStreamer adapter](#gstreamer-adapter)
@@ -245,6 +248,190 @@ Rules:
 - A focus request must be answered at once, and the caller must learn of each audio focus request.
 - The caller gets the start, the timed data and the stop of each audio stream.
 
+## Frame protocol
+
+The link carries frames. A channel is a numbered stream of messages that shares the link with other channels. Numbers are big-endian.
+
+| Field | Bytes | Meaning |
+|---|---|---|
+| Channel | 1 | Stream the frame belongs to |
+| Flags | 1 | `0x01` first frame, `0x02` last frame, `0x04` control-type message on a service channel, `0x08` encrypted |
+| Payload length | 2 | Bytes of payload |
+| Total length | 4 | Only on a first frame that is not also the last one |
+| Payload | as stated | Message bytes; a message starts with a 2-byte message ID |
+
+- A frame with an unknown flag, or one that can never fit in the input buffer, must end the session.
+- A sent message must be split into pieces of at most 16 KiB before encryption. An encrypted payload may be longer, up to what the length field can state.
+- Buffered input, one message and all unfinished messages together must be bounded.
+- The total length is only a hint. One over the message limit must be rejected.
+- A continuation without a first frame, and a first frame while the channel has an unfinished message, must be rejected.
+- Frames of different channels may interleave. Frames of one message must keep the same control and encrypted flags.
+
+Source: [aasdk](https://github.com/f1xpl/aasdk) at `046b3b3`, and the sources in the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 6.
+
+## Session protocol
+
+The session starts on channel 0, in this order. On each arrow, a number in brackets is the step, and the number in parentheses after the name is the message ID; the other protocol sequence diagrams use the same form. The head unit is the TLS client.
+
+```mermaid
+sequenceDiagram
+    participant H as Head unit
+    participant P as Phone
+    H->>P: [1] version request (1), 6.1
+    P->>H: [2] version response (2), status 0xffff is incompatible, ping times
+    H->>P: [3] TLS 1.2 handshake (3)
+    P->>H: [4] TLS 1.2 handshake (3)
+    H->>P: [5] authentication complete (4), status 0
+    Note over H,P: encrypted from here
+    P->>H: [6] service discovery request (5)
+    H->>P: [7] service discovery response (6), identity and services
+    loop one channel per service
+        P->>H: [8] channel open request (7), priority and service ID
+        H->>P: [9] channel open response (8), status 0
+    end
+    loop while running
+        H->>P: [10] ping request (11), time in nanoseconds, either side
+        P->>H: [11] ping response (12), same time
+    end
+    H->>P: [12] goodbye request (15), reason, either side, 1 is a user selection
+    P->>H: [13] goodbye response (16)
+```
+
+The engine has these states. Any error ends the session.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Version
+    Version --> Handshake: version accepted
+    Handshake --> Discovery: authenticated
+    Discovery --> Running: discovery answered
+    Discovery --> Closing: caller shuts down
+    Running --> Closing: caller shuts down
+    Closing --> Closed: answer, or 1 s
+    Running --> Closed: goodbye, silence or error
+    Version --> Closed: error or shutdown
+    Handshake --> Closed: error or shutdown
+    Discovery --> Closed: error
+```
+
+Message rules:
+
+- The discovery request must not be read: it names the phone, which is personal data.
+- A message that the current step does not expect must end the session. So must a second discovery request, decrypted data before authentication, and an encrypted or plaintext frame at the wrong time. An unknown message on the control channel after authentication is only reported. So are, on an open service channel, an unknown message, a stop without a stream and media without a stream.
+- The service list must hold only the services that the caller registered, each once, never channel 0. The service ID is the channel number, and channel frames carry the control flag.
+- A channel must open only for a registered service, on its own number, once. Another open request, or a message on a channel that is not open, must end the session.
+- Messages of a service that the caller runs must reach the caller with their body. The core runs the others ([Service protocol](#service-protocol)).
+
+Time rules:
+
+- The head unit must ping every 1.5 s. A session without any message for 5 s must end.
+- The phone may ask for other ping times in its version response. A time outside 100 ms to 60 s, or unreadable, keeps the default. The timeout is at least two intervals.
+- A session without a discovery request after 30 s must end.
+- A goodbye of the phone must be answered and ends the session. A shutdown by the caller must say goodbye and end on the answer or after 1 s, or at once before authentication. After its own goodbye the head unit ignores other messages.
+
+Source: aasdk at `046b3b3`, and the sources in the code comments. See [Need to Confirm](architecture.md#need-to-confirm), item 2.
+
+## Service protocol
+
+For each service that it knows, the core describes the service in the discovery response, answers its requests and reports typed events. It must not decode media. A service without a descriptor is run by the caller.
+
+The head unit must offer the audio outputs and the microphone, because openauto always offers them.
+
+### Video
+
+H.264 baseline, in one size and frame rate that the caller chooses. Both margins are sent as 0, which openauto's message definition requires.
+
+```mermaid
+sequenceDiagram
+    participant P as Phone
+    participant H as Head unit
+    P->>H: [1] setup (0x8000), codec
+    H->>P: [2] configuration (0x8003), ready, 1 unacknowledged
+    H->>P: [3] video focus (0x8008), projected
+    P->>H: [4] start (0x8001), session ID and configuration index
+    P->>H: [5] codec configuration (0x0001)
+    loop each picture
+        P->>H: [6] data (0x0000), 8-byte timestamp in microseconds and video
+        H->>P: [7] acknowledgement (0x8004), session ID, count 1, below 6
+    end
+    P->>H: [8] video focus request (0x8007), mode
+    H->>P: [9] video focus (0x8008), projected
+    P->>H: [10] stop (0x8002)
+```
+
+- A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
+- A phone below protocol major 6 must get one acknowledgement (session ID, count 1) for each media message.
+- A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes 2 and 3 ask for the screen of the head unit; mode 4 is projected without input focus.
+- The video focus is also sent unprompted after a setup, as openauto does.
+
+### Touch and sensors
+
+```mermaid
+sequenceDiagram
+    participant P as Phone
+    participant H as Head unit
+    P->>H: [1] key binding request (0x8002)
+    H->>P: [2] key binding response (0x8003), status 0
+    H->>P: [3] input report (0x8001), time and touch
+    P->>H: [4] sensor request (0x8001), type
+    H->>P: [5] sensor response (0x8002), status 0
+    H->>P: [6] sensor value (0x8003), also on each change
+```
+
+- Sensor type 10 is night mode, 13 is driving status (0 unrestricted, 31 fully restricted).
+- A sensor request must be answered with the response and then the current value. Night mode and driving status must be sent again when the caller changes them.
+- A request for a sensor that is not offered must not be answered.
+- F-10 asks for these sensors if the protocol needs them. openauto offers them, so this project treats them as required.
+
+### Audio and focus
+
+| Service | PCM format, 16 bits | Stream type |
+|---|---|---|
+| Media output | 48000 Hz, stereo | 3 |
+| Speech output | 16000 Hz, mono | 1 |
+| System output | 16000 Hz, mono | 2 |
+| Microphone | 16000 Hz, mono | None |
+
+An audio or microphone setup must be answered as a video setup, without video focus. The codec must be PCM. A phone below protocol major 5 must get one acknowledgement for each audio message.
+
+```mermaid
+sequenceDiagram
+    participant P as Phone
+    participant H as Head unit
+    P->>H: [1] navigation focus request (0x000D), control channel
+    H->>P: [2] navigation focus (0x000E), 2 the phone
+    P->>H: [3] audio focus request (0x0012), control channel
+    H->>P: [4] audio focus (0x0013)
+    P->>H: [5] start (0x8001)
+    loop while it plays
+        P->>H: [6] data (0x0000), timestamp in microseconds and sound
+        H->>P: [7] acknowledgement (0x8004), protocol below 5
+    end
+    P->>H: [8] stop (0x8002)
+```
+
+Audio focus requests are 1 gain, 2 and 3 gain for a while (3 over lowered sound) and 4 release. The answers are 1 held, 2 held for a while and 3 not held.
+
+```mermaid
+sequenceDiagram
+    participant P as Phone
+    participant H as Head unit
+    P->>H: [1] microphone request (0x8005), open
+    H->>P: [2] microphone response (0x8006), status 0, session 1
+    H->>P: [3] start (0x8001), session 1, configuration 0
+    loop while open
+        H->>P: [4] data (0x0000), 8-byte timestamp in microseconds and sound
+        P->>H: [5] acknowledgement (0x8004), ignored
+    end
+    P->>H: [6] close (0x8005), or stop (0x8002)
+```
+
+- The microphone response and the start must be sent when the phone opens the microphone, and the caller must be told. The caller must be told when the phone closes it.
+- Recorded sound must be refused while it is closed.
+- Nothing may be recorded unless the phone has the microphone open. A session that ends must stop the recording.
+
+Sources: the code comments; openauto at `aa90412` (`ServiceFactory.cpp`, `AudioService.cpp`, `AudioInputService.cpp`, `AndroidAutoEntity.cpp`, `VideoService.cpp`, `SensorService.cpp`, `InputService.cpp`); aasdk at `046b3b3` for the value 31. The microphone response that is used differs from openauto's. See [Need to Confirm](architecture.md#need-to-confirm), items 9 and 10.
+
 ## Runner
 
 `run` is generic over a `Host`, which supplies transports and engines and takes reports.
@@ -441,6 +628,12 @@ Rules:
 - The example application must lower media to 0.2 of its loudness while speech plays or the phone holds the focus for lowered sound.
 - After three sessions in a row that ended for the video, the program must end and say so. A minute of video without a failure must start the count again.
 
+Error handling:
+
+- An error of the sink, such as a closed window, must end the program.
+- Another error of the video, or a backlog of video, must end only the session, so that the next one starts a new stream.
+- Sessions that keep failing this way must end the program, with the reason.
+
 ## GStreamer adapter
 
 Each output or input owns one GStreamer pipeline. `part` builds the replaceable part from its text description.
@@ -624,6 +817,6 @@ Rules:
 
 ## Related documents
 
-- [Architecture](architecture.md): design rules and protocol.
+- [Architecture](architecture.md): approaches and boundaries.
 - [Verification](verification.md): tests and evidence.
 - [Running the example](running.md).
