@@ -174,6 +174,12 @@ cargo run -p aa-example --features gstreamer -- run --cert <certificate file> --
     --audio-in "pulsesrc"
 ```
 
+On a Raspberry Pi 4B this description decodes in hardware, and has run with a phone ([TC-911](verification.md#tc-911)):
+
+```bash
+--video "v4l2h264dec ! videoconvert ! xvimagesink"
+```
+
 The parts need their GStreamer plugins. `pulsesink` and `pulsesrc` are in the good plugins.
 
 - The `--audio-out` description is opened three times, once each for media, speech and system sounds. Choose a device that several streams can share. An Advanced Linux Sound Architecture (ALSA) `hw:` device accepts one stream only, so there is no sound.
@@ -238,7 +244,7 @@ The application gives up after `the phone rejects the protocol version` and `TLS
 6. Whether the default sink reports a closed window while no video arrives, and keeps its window when the video starts again. Neither was tried with a real window. Close and restart it in a run with a phone.
 7. Whether a phone sends exactly one picture in each video message, as the window assumes. If it does not, the picture would be damaged. Check with a phone.
 8. Whether spoken guidance and system sounds are heard in full, and whether music returns to full volume after a prompt. Music was lowered under navigation prompts with a phone ([TC-909](verification.md#tc-909)), and the byte order of the samples (little-endian) comes from no confirmed source. Listen with a phone.
-9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with devices other than the defaults. Automated tests use test elements only. Try each with its device, on each distribution and board.
+9. Whether the pipelines of `--video`, `--audio-out` and `--audio-in` work with devices other than the defaults. Automated tests use test elements only, and one hardware `--video` pipeline has run on a Raspberry Pi 4B ([TC-911](verification.md#tc-911)). Try each with its device, on each distribution and board.
 
 ## Related documents
 
