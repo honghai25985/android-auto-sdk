@@ -17,11 +17,11 @@
 //! order of messages in `livi-aa-stack`) and openauto's `VideoService.cpp`.
 //! Based on LIVI by Lasse Heitgres (<https://github.com/f-io/LIVI>).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message as _;
 
-use super::{CloseReason, Engine, Event, audio, controls};
+use super::{CloseReason, Engine, Event, State as Step, audio, controls};
 use crate::messages::{
     MediaAck, MediaConfig, MediaSetup, MediaSink, MediaStart, ServiceEntry, VideoEntry,
     VideoFocusNotification, VideoFocusRequest,
@@ -53,6 +53,8 @@ const CODEC_H264: i32 = 3;
 pub(super) const CONFIG_READY: i32 = 2;
 /// Focus mode: the phone's screen is shown.
 const FOCUS_PROJECTED: i32 = 1;
+/// Focus mode: the head unit shows its own screen (LIVI).
+const FOCUS_TAKEN: i32 = 2;
 /// Focus modes that ask for the head unit's own screen, for good or for a
 /// while. Mode 4, projected without input focus, is not one (LIVI).
 const FOCUS_NATIVE: [i32; 2] = [2, 3];
@@ -73,6 +75,12 @@ pub(super) struct State {
     pub(super) phone_major: u16,
     /// Session ID of each channel whose stream runs.
     pub(super) streams: BTreeMap<u8, i32>,
+    /// Video channels that the phone has set up, which are told who has the
+    /// screen.
+    video_channels: BTreeSet<u8>,
+    /// Whether the head unit has the screen for its own use; the phone's
+    /// screen is shown otherwise.
+    native: bool,
     /// Channel of the microphone while the phone has it open.
     pub(super) microphone: Option<u8>,
     /// What the sensor and input services remember.
@@ -206,7 +214,7 @@ impl Engine {
                 let request: VideoFocusRequest = decode(id, &body)?;
                 let mode = request.mode.unwrap_or(FOCUS_PROJECTED);
                 let native = FOCUS_NATIVE.contains(&mode);
-                self.send_focus(channel)?;
+                self.send_focus(channel, false)?;
                 self.report(Event::VideoFocusRequested { channel, native });
             }
             _ => self.ignore(channel, id, body.len()),
@@ -214,7 +222,8 @@ impl Engine {
         Ok(())
     }
 
-    /// Accepts the setup of the video channel and gives the phone the screen.
+    /// Accepts the setup of the video channel and tells the phone who has the
+    /// screen.
     ///
     /// # Errors
     ///
@@ -230,8 +239,10 @@ impl Engine {
             indices: vec![0],
         };
         self.send_service(channel, CONFIG, &config.encode_to_vec())?;
-        // Unasked: one phone sent no video without it (TC-919).
-        self.send_focus(channel)
+        self.services.video_channels.insert(channel);
+        // Unasked: one phone sent no video without it (TC-919). It is still
+        // marked as asked for: openauto reports every focus so (unverified).
+        self.send_focus(channel, false)
     }
 
     /// Passes video data to the caller.
@@ -291,16 +302,45 @@ impl Engine {
         Ok(Some((timestamp_us, data)))
     }
 
-    /// Tells the phone that its screen is shown.
+    /// Gives the phone the screen (`projected`) or takes it for the head
+    /// unit's own use, and tells the phone if that changes anything. The phone
+    /// is then expected to start or stop its video; an engine that was not told
+    /// gives it the screen. Set it on every engine that needs otherwise, also
+    /// after a reconnection. May allocate; never blocks. A failure to send ends
+    /// the session.
+    ///
+    /// Satisfies: F-08, DS-10
+    pub fn set_video_focus(&mut self, projected: bool) {
+        if self.services.native != projected {
+            return;
+        }
+        self.services.native = !projected;
+        let channels: Vec<u8> = self.services.video_channels.iter().copied().collect();
+        for channel in channels {
+            if matches!(self.state, Step::Closing | Step::Closed) {
+                return;
+            }
+            if let Err(reason) = self.send_focus(channel, true) {
+                self.close(reason);
+            }
+        }
+    }
+
+    /// Tells the phone who has the screen. `unsolicited` says that it did not
+    /// ask, and is true only for a change that the caller makes.
     ///
     /// # Errors
     ///
     /// The reason to close the session.
-    fn send_focus(&mut self, channel: u8) -> Result<(), CloseReason> {
+    fn send_focus(&mut self, channel: u8, unsolicited: bool) -> Result<(), CloseReason> {
+        let mode = if self.services.native {
+            FOCUS_TAKEN
+        } else {
+            FOCUS_PROJECTED
+        };
         let focus = VideoFocusNotification {
-            mode: Some(FOCUS_PROJECTED),
-            // openauto reports every focus as asked for. Unverified.
-            unsolicited: Some(false),
+            mode: Some(mode),
+            unsolicited: Some(unsolicited),
         };
         self.send_service(channel, FOCUS_NOTIFICATION, &focus.encode_to_vec())
     }

@@ -290,6 +290,7 @@ classDiagram
         +send_microphone(samples, now)
         +set_night_mode(night)
         +set_driving_restricted(restricted)
+        +set_video_focus(projected)
     }
     class Tls {
         <<trait>>
@@ -466,7 +467,7 @@ sequenceDiagram
     participant H as Head unit
     P->>H: [1] setup (0x8000), codec
     H->>P: [2] configuration (0x8003), ready, 1 unacknowledged
-    H->>P: [3] video focus (0x8008), projected
+    H->>P: [3] video focus (0x8008), projected or native
     P->>H: [4] start (0x8001), session ID and configuration index
     P->>H: [5] codec configuration (0x0001)
     loop each picture
@@ -474,13 +475,14 @@ sequenceDiagram
         H->>P: [7] acknowledgement (0x8004), session ID, count 1, below 6
     end
     P->>H: [8] video focus request (0x8007), mode
-    H->>P: [9] video focus (0x8008), projected
+    H->>P: [9] video focus (0x8008), projected or native
     P->>H: [10] stop (0x8002)
 ```
 
 - A setup must be answered with the configuration, and then video focus. A setup for another codec must end the session.
 - A phone below protocol major **6** must get one acknowledgement (session ID, count 1) for each media message.
-- A focus request must be answered with projected focus, and the caller must learn what the phone asked for. Modes `2` and `3` ask for the screen of the head unit; mode `4` is projected without input focus.
+- The screen is the phone’s (mode `1`, projected) unless the caller takes it for the head unit (mode `2`, native). Each change must be sent to every video channel that was set up, marked as not asked for.
+- A focus request must be answered with who has the screen, and the caller must learn what the phone asked for. Modes `2` and `3` ask for the screen of the head unit; mode `4` is projected without input focus. The caller decides whether to follow.
 - The video focus must also be sent unprompted after a setup: without it one phone sent no video ([TC-919](verification.md#tc-919)).
 
 ### Touch, keys and sensors

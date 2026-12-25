@@ -159,8 +159,8 @@ pub enum Event {
         /// Channel of the video service.
         channel: u8,
     },
-    /// The phone asked who shows the screen. The engine has answered that the
-    /// phone does.
+    /// The phone asked who shows the screen. The engine has answered with who
+    /// does, which [`Engine::set_video_focus`] changes.
     VideoFocusRequested {
         /// Channel of the video service.
         channel: u8,

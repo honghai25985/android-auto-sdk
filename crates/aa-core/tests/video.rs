@@ -252,3 +252,44 @@ fn video_start_and_stop_events_are_paired() {
         ]
     );
 }
+
+/// The caller takes the screen back and gives it again. The phone is told each
+/// change, and its requests are answered with who has the screen.
+///
+/// Test case: TC-279
+/// Verifies: F-08
+#[test]
+fn caller_decides_who_has_the_screen() {
+    let mut engine = running(Limits::default(), vec![video()]);
+    // Nothing is told before the phone has set the video up.
+    engine.set_video_focus(false);
+    assert!(sent(&mut engine).is_empty());
+
+    engine.receive(&frame(VIDEO, 0x8000, &[0x08, 0x03]), now());
+    let native = frame(VIDEO, 0x8008, &[0x08, 0x02, 0x10, 0x00]);
+    assert_eq!(sent(&mut engine)[1], native);
+
+    engine.set_video_focus(true);
+    assert_eq!(
+        sent(&mut engine),
+        [frame(VIDEO, 0x8008, &[0x08, 0x01, 0x10, 0x01])]
+    );
+    engine.set_video_focus(true);
+    assert!(sent(&mut engine).is_empty());
+
+    engine.set_video_focus(false);
+    assert_eq!(
+        sent(&mut engine),
+        [frame(VIDEO, 0x8008, &[0x08, 0x02, 0x10, 0x01])]
+    );
+    // The phone asks for the screen; the caller decides.
+    engine.receive(&frame(VIDEO, 0x8007, &[0x10, 1]), now());
+    assert_eq!(sent(&mut engine), [native]);
+    assert_eq!(
+        events(&mut engine),
+        [Event::VideoFocusRequested {
+            channel: VIDEO,
+            native: false
+        }]
+    );
+}
