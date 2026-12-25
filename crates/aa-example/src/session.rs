@@ -34,6 +34,8 @@ use aa_platform::{AudioInput, TouchSource, Transport, VideoError, VideoOutput};
 use aa_runtime::{Attempt, Host, Options, Report, run};
 use aa_tls::TlsClient;
 
+#[cfg(feature = "gstreamer")]
+use crate::sound::Outputs;
 use crate::sound::Sound;
 
 /// Longest wait for a TCP connection. Project default.
@@ -282,6 +284,7 @@ impl Host for App {
     /// Returns an engine with a new TLS connection, which offers video, touch,
     /// sensors, audio and a microphone if there is a window and no service
     /// otherwise. A recording microphone is stopped.
+    /// The sound outputs are opened again.
     ///
     /// # Errors
     ///
@@ -436,14 +439,14 @@ fn open_sound() -> Option<Sound> {
         )
         .map(|output| Box::new(output) as Box<dyn AudioOutput>)
     };
-    let outputs = || -> Result<Sound, AudioError> {
-        Ok(Sound::new(
+    let outputs = move || -> Result<Outputs, AudioError> {
+        Ok([
             open(AudioStream::Media)?,
             open(AudioStream::Speech)?,
             open(AudioStream::System)?,
-        ))
+        ])
     };
-    outputs()
+    Sound::new(outputs)
         .map_err(|error| eprintln!("no sound: {error}"))
         .ok()
 }

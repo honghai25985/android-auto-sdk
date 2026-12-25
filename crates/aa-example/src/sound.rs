@@ -1,23 +1,29 @@
 //! The sound of the phone: its three streams and how loud media is.
 //!
-//! Responsibilities: passing audio to the output of its stream, and lowering
-//! media while the phone speaks.
+//! Responsibilities: passing audio to the output of its stream, lowering media
+//! while the phone speaks, and opening the outputs again.
 //!
-//! Does not own: the outputs (see `aa-adapter-gstreamer`) or the session.
+//! Does not own: how outputs are made (see `aa-adapter-gstreamer`) or the session.
 //!
 //! Dependencies: `aa-core`, `aa-platform`.
 //!
-//! Constraints: no method blocks.
+//! Constraints: playing does not block; `new` and `reset` may open devices,
+//! which can take time.
 
 use aa_core::{AudioFocus, AudioStream, Event};
-use aa_platform::AudioOutput;
+use aa_platform::{AudioError, AudioOutput};
 
 /// Loudness of media while the phone speaks, of 1. LIVI's level in
 /// `bridge.rs` at `85a9bd2`.
 const DUCKED_VOLUME: f64 = 0.2;
 
+/// The outputs of media, speech and system sounds, in this order.
+pub(crate) type Outputs = [Box<dyn AudioOutput>; 3];
+
 /// The outputs of the three streams.
 pub(crate) struct Sound {
+    /// Opens the outputs.
+    open: Box<dyn FnMut() -> Result<Outputs, AudioError>>,
     /// Plays music and other media.
     media: Box<dyn AudioOutput>,
     /// Plays spoken guidance.
@@ -28,33 +34,40 @@ pub(crate) struct Sound {
     speaking: bool,
     /// Whether the phone holds the focus that lets other sound go on quietly.
     ducking: bool,
-    /// Whether an output has failed; nothing is played from then on.
+    /// Whether an output has failed; nothing is played until they are opened
+    /// again.
     broken: bool,
 }
 
 impl Sound {
-    /// Returns the sound with an output for each stream.
+    /// Returns the sound over the outputs that `open` makes, and keeps `open`
+    /// to make them again for each new session.
+    ///
+    /// # Errors
+    ///
+    /// The error of `open`.
     #[cfg_attr(
         not(feature = "gstreamer"),
         allow(dead_code, reason = "only a build with speakers makes it")
     )]
     pub(crate) fn new(
-        media: Box<dyn AudioOutput>,
-        speech: Box<dyn AudioOutput>,
-        system: Box<dyn AudioOutput>,
-    ) -> Self {
-        Self {
+        mut open: impl FnMut() -> Result<Outputs, AudioError> + 'static,
+    ) -> Result<Self, AudioError> {
+        let [media, speech, system] = open()?;
+        Ok(Self {
+            open: Box::new(open),
             media,
             speech,
             system,
             speaking: false,
             ducking: false,
             broken: false,
-        }
+        })
     }
 
     /// Plays the audio of `event` and follows what it says about the loudness
-    /// of media. A failure of an output is printed once and ends the sound.
+    /// of media. A failure of an output is printed once and ends the sound until
+    /// the next session.
     pub(crate) fn handle(&mut self, event: &Event) {
         match *event {
             Event::AudioData {
@@ -69,14 +82,33 @@ impl Sound {
                 ..
             } => self.speaking = false,
             Event::AudioFocusChanged { focus } => self.ducking = focus == AudioFocus::MayDuck,
-            Event::Closed(_) => return self.reset(),
+            Event::Closed(_) => return self.forget(),
             _ => return,
         }
         self.set_loudness();
     }
 
-    /// Forgets the phone's state, for a new session.
+    /// Prepares for a new session: forgets the phone's state and opens the
+    /// outputs again, because a device can fail while nothing plays on it.
+    /// Prints why if that fails, and keeps the old ones.
     pub(crate) fn reset(&mut self) {
+        self.reopen();
+        self.forget();
+    }
+
+    /// Replaces the outputs with new ones.
+    fn reopen(&mut self) {
+        match (self.open)() {
+            Ok([media, speech, system]) => {
+                (self.media, self.speech, self.system) = (media, speech, system);
+                self.broken = false;
+            }
+            Err(error) => eprintln!("no sound: {error}"),
+        }
+    }
+
+    /// Forgets the phone's state.
+    fn forget(&mut self) {
         self.speaking = false;
         self.ducking = false;
         self.set_loudness();
@@ -100,9 +132,8 @@ impl Sound {
             // Also a stream that this application does not know.
             _ => &mut self.system,
         };
-        // shortcut(#46): a failed output is not opened again.
         if let Err(error) = output.push(data) {
-            eprintln!("{error}; no sound from now on");
+            eprintln!("{error}; no sound until the next session");
             self.broken = true;
         }
     }
@@ -114,7 +145,6 @@ mod tests {
     use std::rc::Rc;
 
     use aa_core::CloseReason;
-    use aa_platform::AudioError;
 
     use super::*;
 
@@ -161,7 +191,9 @@ mod tests {
     fn sound() -> (Sound, [Rc<RefCell<Heard>>; 3]) {
         let heard: [Rc<RefCell<Heard>>; 3] = Default::default();
         let [media, speech, system] = heard.clone().map(|h| Box::new(FakeOutput(h)));
-        (Sound::new(media, speech, system), heard)
+        let mut outputs = Some([media, speech, system].map(|o| o as Box<dyn AudioOutput>));
+        let open = move || outputs.take().ok_or_else(|| AudioError("once".to_owned()));
+        (Sound::new(open).expect("sound"), heard)
     }
 
     /// Returns audio `data` of `stream`.
@@ -190,6 +222,48 @@ mod tests {
         sound.handle(&audio(AudioStream::Media, b"m"));
         sound.handle(&audio(AudioStream::Media, b"m"));
         assert_eq!(heard[0].borrow().pushes, 2);
+    }
+
+    /// Outputs are opened again for each new session, also when no failure was
+    /// seen; if that fails, the old ones stay.
+    ///
+    /// Test case: TC-255
+    /// Verifies: F-11
+    #[test]
+    fn outputs_are_opened_again_for_each_new_session() {
+        // What the outputs of each call of the opener were told.
+        let generations: Rc<RefCell<Vec<Rc<RefCell<Heard>>>>> = Rc::default();
+        let gone = Rc::new(RefCell::new(false));
+        let open = {
+            let (generations, gone) = (Rc::clone(&generations), Rc::clone(&gone));
+            move || {
+                if *gone.borrow() {
+                    return Err(AudioError("still gone".to_owned()));
+                }
+                let heard = Rc::new(RefCell::new(Heard::default()));
+                generations.borrow_mut().push(Rc::clone(&heard));
+                let output = || Box::new(FakeOutput(Rc::clone(&heard))) as Box<dyn AudioOutput>;
+                Ok([output(), output(), output()])
+            }
+        };
+        let mut sound = Sound::new(open).expect("sound");
+        // The end of a session opens nothing.
+        sound.handle(&Event::Closed(CloseReason::Timeout));
+        assert_eq!(generations.borrow().len(), 1);
+        sound.reset();
+        sound.handle(&audio(AudioStream::Media, b"a"));
+        assert_eq!(generations.borrow()[1].borrow().samples, b"a");
+        generations.borrow()[1].borrow_mut().fails = true;
+        sound.handle(&audio(AudioStream::Media, b"b"));
+        // Nothing opens, so the failed outputs stay, and stay silent.
+        *gone.borrow_mut() = true;
+        sound.reset();
+        sound.handle(&audio(AudioStream::Media, b"c"));
+        assert_eq!(generations.borrow()[1].borrow().pushes, 2);
+        *gone.borrow_mut() = false;
+        sound.reset();
+        sound.handle(&audio(AudioStream::Media, b"d"));
+        assert_eq!(generations.borrow()[2].borrow().samples, b"d");
     }
 
     /// Media is lowered while speech runs or the phone may be talked over, and
