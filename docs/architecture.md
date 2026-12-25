@@ -175,7 +175,7 @@ A code or test entry links to the source file and line of the Rust item. The lin
 
 ## DS-07 Credentials
 
-Covers: F-05
+Covers: F-05, F-18
 
 The integrator must supply the head unit certificate and private key at run time, through the Rust API, as in-memory PEM (text encoding) data. `aa-tls` takes them. It does not verify the certificate of the phone, because no trust anchor for phones exists, so the head unit does not authenticate the phone. The example application must read them from file paths given on the command line or in its configuration.
 
@@ -213,7 +213,7 @@ The layout comes from [LIVI](https://github.com/f-io/LIVI) at revision `85a9bd2`
 
 ## DS-09 Session
 
-Covers: F-03, F-04, F-05, F-06, F-07, Q-02, Q-04
+Covers: F-03, F-04, F-05, F-06, F-07, F-18, Q-02, Q-04
 
 The core must take these steps in order on channel 0. Steps up to authentication complete are unencrypted, the later ones encrypted. The head unit is the TLS client.
 
