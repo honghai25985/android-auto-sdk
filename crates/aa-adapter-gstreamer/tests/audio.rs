@@ -175,7 +175,7 @@ fn samples_are_recorded_between_start_and_stop() {
 #[test]
 fn unknown_source_is_refused() {
     assert!(GstAudioInput::new("nosuchsrc").is_err());
-    assert!(GstAudioInput::new("audiotestsrc ! identity").is_err());
+    assert!(GstAudioInput::new("audiotestsrc ! no-such-element").is_err());
 }
 
 /// An error that was left over does not end the next recording.
@@ -189,4 +189,56 @@ fn an_old_error_does_not_end_a_new_recording() {
     input.pipeline().post_message(old).expect("post");
     input.start().expect("start");
     assert!(!next_samples(&mut input).is_empty());
+}
+
+/// Audio is played into and recorded from described pipelines.
+///
+/// Test case: TC-258
+/// Verifies: F-11, F-12
+#[test]
+fn described_audio_pipelines_play_and_record() {
+    let mut output =
+        GstAudioOutput::new("audioconvert ! fakesink name=mine", 16_000, 1).expect("output");
+    output.push(&[0; 320]).expect("push");
+    assert!(output.pipeline().by_name("mine").is_some());
+    let mut input = GstAudioInput::new("audiotestsrc is-live=true ! audioconvert").expect("input");
+    input.start().expect("start");
+    assert!(!next_samples(&mut input).is_empty());
+}
+
+/// A description with the wrong ends is refused.
+///
+/// Test case: TC-259
+/// Verifies: F-11, F-12, Q-01
+#[test]
+fn audio_pipeline_with_wrong_ends_is_refused() {
+    for output in ["audioconvert", "audiotestsrc ! fakesink", ""] {
+        assert!(
+            GstAudioOutput::new(output, 16_000, 1).is_err(),
+            "{output:?}"
+        );
+    }
+    for input in ["audioconvert", "audiotestsrc ! fakesink", "fakesink", ""] {
+        assert!(GstAudioInput::new(input).is_err(), "{input:?}");
+    }
+}
+
+/// A source that is not live is read no faster than sound is made, so that the
+/// samples that wait come to an end.
+///
+/// Test case: TC-261
+/// Verifies: F-12, Q-02
+#[test]
+fn a_source_that_is_not_live_is_read_in_real_time() {
+    let mut input = GstAudioInput::new("audiotestsrc").expect("input");
+    let start = Instant::now();
+    input.start().expect("start");
+    let mut bytes = 0;
+    while start.elapsed() < Duration::from_millis(500) {
+        if let Some(samples) = input.poll().expect("poll") {
+            bytes += samples.len();
+        }
+    }
+    // 500 ms of 16-bit mono at 16 kHz are 16,000 bytes; twice that at most.
+    assert!((1..32_000).contains(&bytes), "{bytes}");
 }
