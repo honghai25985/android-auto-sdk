@@ -116,12 +116,10 @@ fn scan_crates(root: &Path) -> Result<Vec<Tag>, TraceError> {
     packages.push(root.join("fuzz"));
     let mut tags = Vec::new();
     for package in packages.iter().filter(|p| p.is_dir()) {
-        // shortcut: the directory name stands for the crate name, read the
-        // manifest when a package is named differently from its directory.
-        let Some(name) = package.file_name() else {
+        let Some(name) = package_name(package)? else {
             continue;
         };
-        let name = name.to_string_lossy().replace('-', "_");
+        let name = name.replace('-', "_");
         for file in package_files(package)? {
             // Paths relative to the root keep links and errors portable.
             let relative = file.strip_prefix(root).unwrap_or(&file);
@@ -131,6 +129,41 @@ fn scan_crates(root: &Path) -> Result<Vec<Tag>, TraceError> {
         }
     }
     Ok(tags)
+}
+
+/// Name of the package in `package`: the one in its manifest, or else that of
+/// the directory, as in a tree without manifests.
+///
+/// Reads only a `name = "..."` line under `[package]`, the form that Cargo
+/// writes.
+///
+/// Fails if a manifest exists and cannot be read.
+fn package_name(package: &Path) -> Result<Option<String>, TraceError> {
+    let manifest = package.join("Cargo.toml");
+    let text = match fs::read_to_string(&manifest) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            let message = format!("{}: {error}", manifest.display());
+            return Err(TraceError::new(message));
+        }
+    };
+    let name = text
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[package]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .find_map(|line| {
+            let value = line.strip_prefix("name")?.trim_start().strip_prefix('=')?;
+            value.trim_start().strip_prefix('"')?.split('"').next()
+        });
+    let directory = || {
+        package
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+    };
+    Ok(name.map(str::to_owned).or_else(directory))
 }
 
 /// All `.rs` files of a package outside its build directory.
