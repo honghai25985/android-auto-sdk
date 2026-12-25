@@ -104,7 +104,7 @@ Covers: P-06, P-07, P-08, P-09
 
 `cargo xtask trace` must generate `docs/traceability.md`. The file is committed and not edited by hand.
 
-A requirement moves through three states.
+A requirement moves through these states.
 
 ```mermaid
 stateDiagram-v2
@@ -112,9 +112,13 @@ stateDiagram-v2
     planned --> implemented: code names it
     implemented --> verified: a test or evidence passes
     planned --> verified: evidence alone passes
+    state "partly verified" as partly
+    verified --> partly: named as partly checked
 ```
 
 `verified` also needs that no manual test case is open or failed, and that no evidence failed. Such a case or evidence keeps the milestone unfinished.
+
+A requirement whose checks leave a part of its text unchecked must be named on a `Partly verified:` line of `verification.md`. The matrix then shows `partly verified` instead of `verified`. It does not keep a milestone unfinished.
 
 Rules for the sources:
 
