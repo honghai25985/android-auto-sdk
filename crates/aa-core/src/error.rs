@@ -48,6 +48,12 @@ pub enum CoreError {
         /// Channel of the frame.
         channel: u8,
     },
+    /// TLS gave no data for an encrypted frame that ends a message, as when
+    /// the frame holds no complete record.
+    NoPlaintext {
+        /// Channel of the frame.
+        channel: u8,
+    },
     /// A message is too short to hold its ID.
     ShortMessage {
         /// Channel of the message.
@@ -99,6 +105,9 @@ impl fmt::Display for CoreError {
             }
             Self::UnexpectedFragment { channel } => {
                 write!(f, "unexpected frame on channel {channel}")
+            }
+            Self::NoPlaintext { channel } => {
+                write!(f, "no data from TLS for a frame on channel {channel}")
             }
             Self::ShortMessage { channel } => {
                 write!(f, "message without an ID on channel {channel}")

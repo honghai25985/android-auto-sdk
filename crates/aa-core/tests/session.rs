@@ -310,3 +310,48 @@ fn one_read_of_small_messages_fits_the_defaults() {
     assert_eq!(all.len(), count);
     assert!(matches!(all.last(), Some(Event::Unhandled { .. })));
 }
+
+/// A frame that ends a message and gives no data from TLS closes the session
+/// as that, also when the frames before it would make a whole message.
+///
+/// Test case: TC-284
+/// Verifies: F-05, Q-01
+#[test]
+fn frame_without_data_closes() {
+    let expected = CloseReason::Protocol(CoreError::NoPlaintext { channel: 0 });
+    let alone = [0, 0x0B, 0, 1, b'E'];
+    assert_eq!(
+        close_reason(authenticated(Limits::default()), &alone),
+        expected
+    );
+    // A first frame with a whole ID, then a last one with nothing.
+    let split = [0, 0x09, 0, 3, 0, 0, 0, 9, b'E', 0, 11, 0, 0x0A, 0, 1, b'E'];
+    assert_eq!(
+        close_reason(authenticated(Limits::default()), &split),
+        expected
+    );
+}
+
+/// More bytes in one call than the engine holds is the caller's fault, and is
+/// reported as that. A call within the limit that does not fit next to what
+/// already waits is not.
+///
+/// Test case: TC-285
+/// Verifies: Q-02
+#[test]
+fn oversized_input_closes() {
+    let limits = Limits::default().with_max_inbound_bytes(8);
+    assert_eq!(
+        close_reason(engine_with(limits), &[0; 9]),
+        CloseReason::InputTooLarge { limit: 8, len: 9 }
+    );
+    let mut engine = engine_with(limits);
+    engine.receive(&[0, 3, 0, 4, 0, 2], now());
+    assert_eq!(
+        close_reason(engine, &[0; 3]),
+        CloseReason::Protocol(CoreError::InboundFull {
+            limit: 8,
+            rejected: 3
+        })
+    );
+}
